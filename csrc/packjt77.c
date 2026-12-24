@@ -268,15 +268,17 @@ static void pack77_4(void*ctx,int nwords,char*w,int*i3,int*n3,char*c77){
   char call_1[CALL13LEN],call_2[CALL13LEN];memcpy(call_1,W(1),CALL13LEN);if(call_1[0]=='<'){int L=lentrim(W(1),CALL13LEN);blank(call_1,CALL13LEN);for(int i=0;i<L-2;i++)call_1[i]=W(1)[1+i];}
   memcpy(call_2,W(2),CALL13LEN);if(call_2[0]=='<'){int L=lentrim(W(2),CALL13LEN);blank(call_2,CALL13LEN);for(int i=0;i<L-2;i++)call_2[i]=W(2)[1+i];}
   char bc1[BASECALL_LEN],bc2[BASECALL_LEN];int ok1,ok2;chkcall(call_1,bc1,&ok1,CALL13LEN,BASECALL_LEN);chkcall(call_2,bc2,&ok2,CALL13LEN,BASECALL_LEN);
-  int eq1=1;for(int i=0;i<BASECALL_LEN;i++)if(call_1[i]!=bc1[i])eq1=0; int eq2=1;for(int i=0;i<BASECALL_LEN;i++)if(call_2[i]!=bc2[i])eq2=0;
-  /* WSJT-X compares all 13 characters with 6 (padded) — approximate: standard call equals its basecall */
-  if(eq1&&eq2&&ok1&&ok2)return;
+  int eq1=lentrim(call_1,CALL13LEN)==lentrim(bc1,BASECALL_LEN)&&!memcmp(call_1,bc1,BASECALL_LEN);
+  int eq2=lentrim(call_2,CALL13LEN)==lentrim(bc2,BASECALL_LEN)&&!memcmp(call_2,bc2,BASECALL_LEN);
+  if(eq1&&eq2&&ok1&&ok2)return;                                  /* two standard callsigns have a better form */
   int icq=0;int isCQ=(lentrim(W(1),CALL13LEN)==STR_LEN(WORD_CQ)&&!memcmp(W(1),WORD_CQ,STR_LEN(WORD_CQ)));
-  if(isCQ||(ok1&&ok2)){if(isCQ&&lentrim(W(2),CALL13LEN)<=4)return;*i3=I3_NONSTANDARD;*n3=0;if(isCQ)icq=1;}else{*i3=-1;return;}
+  if(isCQ){if(lentrim(W(2),CALL13LEN)<=4)return;icq=1;}
+  else if(W(1)[0]!='<'&&W(2)[0]!='<')return;                     /* one callsign is sent in full, the other as a hash */
+  *i3=I3_NONSTANDARD;*n3=0;
   int a,b,c;
   if(icq==1){iflip=0;n12=0;char t[CALL11LEN];for(int i=0;i<CALL11LEN;i++)t[i]=call_2[i];blank(c11,CALL11LEN);{char tmp[CALL11LEN];memcpy(tmp,t,CALL11LEN);memcpy(c11,tmp,CALL11LEN);adjustr(c11,CALL11LEN);}save_hash_call(ctx,W(2),&a,&b,&c);}
-  else if(W(1)[0]=='<'){iflip=0;*i3=I3_NONSTANDARD;save_hash_call(ctx,W(1),&a,&n12,&c);memcpy(c11,call_2,CALL11LEN);adjustr(c11,CALL11LEN);}
-  else if(W(2)[0]=='<'){iflip=1;*i3=I3_NONSTANDARD;save_hash_call(ctx,W(2),&a,&n12,&c);memcpy(c11,call_1,CALL11LEN);adjustr(c11,CALL11LEN);}
+  else if(W(1)[0]=='<'){iflip=0;save_hash_call(ctx,W(1),&a,&n12,&c);memcpy(c11,call_2,CALL11LEN);adjustr(c11,CALL11LEN);}
+  else{iflip=1;save_hash_call(ctx,W(2),&a,&n12,&c);memcpy(c11,call_1,CALL11LEN);adjustr(c11,CALL11LEN);}
   uint64_t n58=0;for(int i=0;i<CALL11LEN;i++)n58=n58*HASH_BASE+idx(HC,c11[i]);
   int nrpt=0;if(lentrim(W(3),CALL13LEN)==STR_LEN(WORD_RRR)&&!memcmp(W(3),WORD_RRR,STR_LEN(WORD_RRR)))nrpt=NONSTD_RRR;if(lentrim(W(3),CALL13LEN)==STR_LEN(WORD_RR73)&&!memcmp(W(3),WORD_RR73,STR_LEN(WORD_RR73)))nrpt=NONSTD_RR73;if(lentrim(W(3),CALL13LEN)==STR_LEN(WORD_73)&&!memcmp(W(3),WORD_73,STR_LEN(WORD_73)))nrpt=NONSTD_73;
   if(icq==1){iflip=0;nrpt=0;}
@@ -342,7 +344,8 @@ static void unpack77(void*ctx,const char*c77,int nrx,char*msg,int*success){
     if(isec>FD_SECTIONS||isec<1){*success=0;isec=1;}u=unpack28(ctx,n28a,call_1);if(!u||n28a<=TOKEN_CQ)*success=0;u=unpack28(ctx,n28b,call_2);if(!u||n28b<=TOKEN_CQ)*success=0;
     int ntx=intx+1;if(n3==N3_FIELD_DAY_2)ntx+=FD_TX_PER_TYPE;char cntx[3];cntx[0]='0'+(ntx/DIGIT_BASE)%DIGIT_BASE;cntx[1]='0'+ntx%DIGIT_BASE;if(ntx<DIGIT_BASE)cntx[0]=' ';cntx[2]='A'+nclass;
     int k=0;blank(msg,MSGLEN);int L=lentrim(call_1,CALL13LEN);for(int i=0;i<L;i++)msg[k++]=call_1[i];msg[k++]=' ';L=lentrim(call_2,CALL13LEN);for(int i=0;i<L;i++)msg[k++]=call_2[i];
-    if(ir==1)msg[k++]=' ',msg[k++]='R';else if(ntx>=DIGIT_BASE)msg[k++]=' ';
+    if(ir==1)msg[k++]=' ',msg[k++]='R';
+    msg[k++]=' ';
     if(ntx<DIGIT_BASE){msg[k++]=cntx[1];}else{msg[k++]=cntx[0];msg[k++]=cntx[1];}msg[k++]=cntx[2];msg[k++]=' ';for(int i=0;i<AREA_LEN&&CSEC[isec-1][i]!=' ';i++)msg[k++]=CSEC[isec-1][i];}
   else if(i3==I3_N3&&n3==N3_TELEMETRY){int p=0;int t0=(int)rb(c77,&p,TELEMETRY_BITS_1),t1=(int)rb(c77,&p,TELEMETRY_BITS),t2=(int)rb(c77,&p,TELEMETRY_BITS);char hex[TELEMETRY_DIGITS];
     const char*H=HEX_CHARS;for(int i=TELEMETRY_GROUP-1;i>=0;i--){hex[i]=H[t0&15];t0>>=4;}for(int i=2*TELEMETRY_GROUP-1;i>=TELEMETRY_GROUP;i--){hex[i]=H[t1&15];t1>>=4;}for(int i=3*TELEMETRY_GROUP-1;i>=2*TELEMETRY_GROUP;i--){hex[i]=H[t2&15];t2>>=4;}

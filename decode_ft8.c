@@ -90,6 +90,13 @@ void set_default_decode_ft8_params(decodeParamsFT8* p){
     p->emedelay = 0.0f;
 }
 
+/* The decoder wants callsigns padded with spaces; those in the parameters end with a NUL. */
+static void pad_call(char *dst, const char *src) {
+    size_t len = strnlen(src, CALLLEN);
+    memcpy(dst, src, len);
+    memset(dst + len, ' ', CALLLEN - len);
+}
+
 int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) {
     // nQSOprogress is the state of a QSO in WSJT-X. Values are [0,5]. This also controls
     // the type of AP decoding done based on the chart in WSJT-X's ft8b for 'iaptype'
@@ -112,6 +119,10 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     void * decode_context_ptr = decode_context;
 
     // MUSTDO - make `syncmin` parameter of sync8 be overridden here
+
+    char mycall[CALLLEN], hiscall[CALLLEN];
+    pad_call(mycall, params->myCall);
+    pad_call(hiscall, params->hisCall);
 
     decodes = outputArray; // assign thread local variable to get output
 
@@ -152,8 +163,8 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         lft8apon,
         lapcqonly,
         napwid,
-        params->myCall,
-        params->hisCall,
+        mycall,
+        hiscall,
         i >= ROUND_STAGES);
 
     }

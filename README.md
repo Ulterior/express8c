@@ -422,7 +422,7 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `nfqso` | 1500 | Candidates within 10 Hz of this frequency are tried first |
 | `refine_fix` | false | As `--refine-fix` |
 | `apriori` | false | Use known callsigns to decode weaker signals |
-| `myCall`, `hisCall`, `hisGrid` | `K1ABC`, `W9XYZ`, `EN37` | Callsigns and locator for `apriori`. Set `myCallLen` and `hisCallLen` as well. |
+| `myCall`, `hisCall` | `K1ABC`, `W9XYZ` | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |
 
 - `out.len` is the room in the array. The decoder finds at most 200 messages.
