@@ -1,0 +1,48 @@
+/* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
+/* kernels.h -- the hot loops, compiled for AVX2 and for the baseline target;
+ * ft8_kern points at the set this CPU can run. See kernels_impl.h. */
+#ifndef FT8_KERNELS_H
+#define FT8_KERNELS_H
+#include <stdint.h>
+#include "tables.h"
+
+/* demodulated candidate */
+typedef struct {
+    float llr[NLLR][NBIT_PAD];            /* log-likelihood ratios: 1, 2, 3 symbols, normalised 1 */
+    float s2[NSYMBOLS][NTONES];              /* tone powers */
+    int   nsync;                       /* Costas symbols (of 21) whose strongest tone is right */
+} demod_t;
+
+/* sums of one symbol for the subtraction filter: for each block of 16 samples of
+ * y = x c*, {Re, Im} of sum y (twice), of sum y cos, and of sum y sin */
+typedef struct { float b[NSPS/SUBD][LANES]; } subsum_t;
+
+typedef struct {
+    /* |X(k)|^2, k=1..n, of a 3840-point real FFT from z = its 1920-point complex
+     * FFT (even samples real, odd imaginary; z[1920] = z[0]), times scale */
+    void (*real_power)(const float *z, float *out, int n, float scale);
+    /* bins k0..k1-1 of the 192000-point real FFT from the 96000-point one */
+    void (*real_band)(const float *z, float *xr, float *xi, int k0, int k1);
+    /* energy of a band and of its change, per 16-bin block */
+    void (*band_change)(const float *ar, const float *ai, const float *br, const float *bi, int nblk, double *energy, double *change);
+    /* sync8 surface for bins i0..i1-1: best value and lag within +-10 and +-62 */
+    void (*sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2);
+    /* Costas correlation power at sample i0, tones shifted by offset f */
+    float (*sync_power)(const float *re, const float *im, int i0, int f);
+    /* fills *d; stops after the 21 sync symbols if nsync <= 6 */
+    void (*demod)(const float *re, const float *im, int i0, demod_t *d);
+    /* belief propagation; 1 = valid codeword found. saves the first nsave LLR sums */
+    int  (*bp)(const float *llr, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw);
+    /* order-3 ordered-statistics decoding */
+    void (*osd)(const float *llr, const signed char *ap, signed char *cw, int *nhard, float *dmin);
+    /* unit phasor of symbol s of a transmission */
+    void (*tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, float *cr, float *ci);
+    void (*sub_sums)(const float *x, const float *cr, const float *ci, subsum_t *o);
+    /* filtered amplitude at the SUBBLK+1 block edges of the frame */
+    void (*sub_amplitude)(const subsum_t *sums, float *ar, float *ai);
+    /* y[0..NSPS) = x - 2 Re(amplitude * phasor), amplitude linear between block edges */
+    void (*sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai);
+} ft8_kernels;
+extern const ft8_kernels *ft8_kern;
+void ft8_kernels_init(void);
+#endif

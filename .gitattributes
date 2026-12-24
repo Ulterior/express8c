@@ -1,0 +1,8 @@
+# Git for Windows converts line endings by default, which breaks shell scripts
+# and the byte-for-byte reference files.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+goldens/** text eol=lf
+goldens3/** text eol=lf
+*.wav binary

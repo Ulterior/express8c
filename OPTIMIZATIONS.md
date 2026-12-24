@@ -1,0 +1,345 @@
+# Optimizations
+
+How the decoder was made faster, and how it was checked that no signals are lost.
+The newest work comes first. The older notes below it describe earlier versions
+of the same routines; some of their measurements are of the HTTP server on the
+`api` branch, and some of the files and tools they name are gone.
+
+## New curve fit for the noise baseline
+
+The noise baseline is a smooth curve through the quietest points of the spectrum, a
+polynomial of 5 terms fitted by least squares. The fit that came with WSJT-X was replaced
+by one written for this project (`csrc/fit_curve.c`). It uses polynomials that are
+orthogonal over the points, so each term is found by itself and no equations have to be
+solved.
+
+- Against a solution in 113-bit arithmetic, for 1,500 random spectra, the largest error is
+  0.0000000000003 dB; it was 0.00004 dB before.
+- The output of the decoder is the same, to the last digit, for 54 recordings, 216 altered
+  copies and 17 special cases (silence, clipping, cut files, crowded bands), at depth 1, 2
+  and 3.
+- The speed is the same.
+
+## New sorting code
+
+The decoder sorts values in three places: to find percentiles, to try the strongest
+candidates first, and to order the bits of a codeword by reliability. The two sorts that
+came with WSJT-X, one of them from a book whose license does not allow sharing its
+source code, were replaced by one written for this project (`csrc/rank_floats.c`).
+
+The old sort left equal values in an arbitrary order, the new one keeps them in their
+original order. That matters for the reliability of bits, where equal values are common:
+another order makes the error correction try other codewords. Checks against the version
+before:
+
+- 54 recordings, depth 1, 2 and 3, with and without `--refine-fix`: the same messages,
+  SNR, times and frequencies. The sync strength (by up to 0.2) or quality (by up to 0.04)
+  of one message differs in 3 recordings at depth 2 and in 2 at depth 3.
+- 50,500 synthetic signals near the limit of what can be decoded: 35 gained, 32 lost,
+  which is chance. False decodes: 10 before, 11 now.
+- 216 altered copies of the recordings (shifted in time, with added noise): 1 gained and
+  1 lost of 1,162 messages at depth 2, 1 gained and none lost of 1,194 at depth 3.
+
+## Fourth pass: about 7 times faster
+
+Time per recording, whole program, average of the 54 test recordings (2 cores,
+AVX2):
+
+| | before, 1 thread | now, 1 thread | before, 4 threads | now, 4 threads |
+|---|---|---|---|---|
+| depth 1 | 168 ms | 25 ms | 110 ms | 17 ms |
+| depth 2 | 333 ms | 49 ms | 249 ms | 34 ms |
+| depth 3 | 731 ms | 89 ms | 438 ms | 52 ms |
+| 40 signals, depth 2 | | | 394 ms | 56 ms |
+| 40 signals, depth 3 | | | 898 ms | 102 ms |
+
+Peak memory is about the same (17 to 18 MB at depth 2 and 3). Without AVX2, depth 2
+on one thread takes 58 ms.
+
+### What was redundant
+
+- **Repeated candidates.** After a pass only the decoded signals are subtracted, so
+  most candidates of the next pass are far from any change and fail again in the
+  same way: 59% of all candidates at depth 2. The decoder now keeps the spectrum of
+  the previous pass and the energy of the change in every 1 Hz. A candidate that
+  failed before is skipped if the changes in its own band since then stay under
+  1e-8 of the band's energy (-80 dB). Of the measured repeats, 86% lie below
+  that, most of them between 1e-13 and 1e-9 or exactly zero. (`state.c`)
+- **Frequency correction done twice.** Each candidate's 2,812 samples were rotated
+  by the found offset, then overwritten by a fresh downsampling.
+- **Symbol spectra of rejected candidates.** 84% of candidates fail the check of the
+  21 sync symbols. Those are now computed first, the 58 data symbols only after.
+- **Triple patterns in OSD.** Each pattern of three flipped bits was found once from
+  each of its bits. Adding the pairs to the hash table as the outer bit advances
+  finds it once.
+- **Stage 47** no longer repeats subtractions that stage 41 has already made.
+- `ft8_a7` was set up on every call but could never run: it needs decodes from an
+  earlier recording, and its table is empty on every call. Removed.
+
+### What the mathematics allows
+
+- **Subtraction.** The low-pass filter for a signal's amplitude passes only a few
+  Hz, so its output is computed at 750 Hz instead of 12 kHz, exactly, from running
+  totals: cos^2 = 1/2 + 1/2 cos, so the filter is three moving sums. Straight lines
+  between the points are good to better than -80 dB. This replaces two
+  180,000-point FFTs per signal. The transmitted phase comes from integrals of the
+  pulse shape instead of 151,680 additions in a row. (`subtractft8.c`)
+- **Bit metrics.** The best of 512 tone patterns with a bit set or clear is a
+  maximum over marginals: one maximum per tone of each symbol serves all bits, and
+  only those are square-rooted (18 square roots instead of 512).
+- **Real FFTs** are complex FFTs of half the size plus a recombination. FFTW's
+  quickly planned real transforms were 1.5 to 3 times slower than that, and planning
+  them took milliseconds.
+- **OSD** rejects a triple with 11 table look-ups. Only near-winners get the exact
+  sum, in the original order, so its result is unchanged bit for bit.
+
+### Precomputed once per process (`tables.c`)
+
+Costas tones at all 11 trial frequencies, FFT twiddles, pulse integrals, filter
+constants, the LDPC graph as edge lists, the generator matrix as packed columns,
+and the CRC of every single message bit (the CRC is linear, so a check is a few
+XORs).
+
+### Memory access
+
+- The sync search works on 64 bins at a time over all lags, and keeps only running
+  maxima: the 600 KB correlation surface is gone, and it no longer jumps 5 KB per
+  addition.
+- The audio is followed by zeros in memory, so the 192,000-point transform reads it
+  in place.
+
+### Vectors and threads
+
+The hot loops (`kernels_impl.h`) are written once and compiled twice, for AVX2 and
+for any CPU, and chosen at start-up. Sums are kept in 8 lanes and fused
+multiply-add is not used, so both give the same bits.
+
+One pool of threads (`pool.c`) now covers all FFTs, the noise baseline, the sync
+search, the candidates and the subtraction. About 2 of 35 ms per recording remain
+serial. Callsign tables used to be updated by whichever thread finished first, so
+`<...>` could be resolved or not depending on timing; they are now updated in
+candidate order.
+
+### Checks
+
+- `regress.sh`, `regress3.sh`: every message, SNR, time, frequency and AP type is
+  unchanged in all 54 recordings. The last digit of a sync strength or quality
+  differs in 2 files at depth 2 and 3 files at depth 3.
+- Paired synthetic test: the same frames decoded by the
+  old and the new version, scored signal by signal.
+
+| condition | signals | gained / lost | false decodes, old / new |
+|---|---|---|---|
+| 40 signals, 20 Hz apart, depth 2, -16 to -20 dB | 12,000 | 0 / 1 | 0 / 0 |
+| the same, depth 3 | 12,000 | 0 / 0 | 2 / 2 |
+| the same with 0.5 Hz fading, depth 3, -14 to -18 dB | 4,800 | 0 / 0 | 8 / 8 |
+| 40 signals, depth 1, -8 to -18 dB | 4,800 | 0 / 0 | 0 / 0 |
+| 10 signals, 100 Hz apart, depth 2, -19 to -22 dB | 2,400 | 0 / 0 | 0 / 0 |
+| 10 signals, 1 Hz drift, depth 3, -20 to -22 dB | 1,800 | 0 / 0 | 0 / 0 |
+| 50 signals, 10 Hz apart, depth 3, 0 and -10 dB | 3,000 | 0 / 0 | 0 / 0 |
+
+  The one lost signal had a sync strength of 1.6, exactly at the threshold, and
+  quality 0.14; rounding decides such a case. Skipping repeats was not the cause.
+- OSD against a literal version, bit-identical; AVX2 against
+  plain kernels, bit-identical.
+- Every inner value with 1, 3 and 4 threads, with and without AVX2: bit-identical.
+- Address, undefined-behaviour and thread sanitizers and valgrind: no errors.
+  Silence, clipping, short, late and cut-off recordings decode as before.
+
+### Tried and left out
+
+- Rejecting candidates by a phase rotation instead of the second downsampling: would
+  save about 3%, and wrongly rejects 1 candidate in 48,000.
+- Subtracting signals that are 100 Hz apart side by side: no faster on 2 cores (more
+  memory traffic, uneven tasks). It may pay off on more cores.
+- Letting idle threads spin before they sleep: no difference.
+
+## Option: corrected time refinement (`--refine-fix`)
+
+Before a strong signal is subtracted, its timing is refined by comparing the power
+left at three offsets. The original express8 measures that power in the wrong place
+(see "Found, not changed" below). Measuring it correctly, as WSJT-X does, decodes
+more signals on balance, but loses a few that the uncorrected version finds: on the
+54 recordings at depth 3 it gained 5 and lost 1.
+
+The option therefore does not replace anything. After the normal decode, the stages
+that depend on the refinement run a second time with the correct measurement, and
+only messages that were not found before are added. The first round computes the same
+bits as without the option, so no signal can be lost. Candidates whose part of the
+spectrum has not changed are skipped as usual, which keeps the second round short.
+It is left out entirely if no signal would be refined.
+
+Paired synthetic test against the decoder without the option:
+
+| condition | signals | gained / lost | false decodes, without / with |
+|---|---|---|---|
+| 40 signals, 20 Hz apart, depth 3, -14 to -20 dB | 24,000 | 91 / 0 | 9 / 10 |
+| the same with 0.5 Hz fading, -14 to -18 dB | 12,000 | 29 / 0 | 2 / 3 |
+| 40 signals, 20 Hz apart, depth 2, -14 to -20 dB | 24,000 | 23 / 0 | 2 / 2 |
+| 50 signals, 10 Hz apart, depth 3, 0 and -10 dB | 6,000 | 21 / 0 | 1 / 2 |
+| 10 signals, 100 Hz apart, depth 3, -19 to -22 dB | 6,000 | 3 / 0 | 0 / 0 |
+
+On the 54 recordings: 1 more message at depth 2, 5 more at depth 3. Time with 4
+threads: depth 2 28 -> 38 ms per recording, depth 3 53 -> 76 ms, 40 crowded signals at
+depth 3 96 -> 168 ms.
+
+## First exact pass
+
+**Named constants pass.** The dimensions of the FT8 protocol got names, so that the
+same number is not repeated in array bounds and loops. All constants are now in
+`ft8_constants.h`. Byte-exact.
+
+**OSD hotspot optimization (the big one).** `osd174_91` was ~25% of runtime at
+depth 2 and 36.7% at depth 3, dominated by `mrbencode91`'s generator-matrix
+XORs. Two byte-exact levers were applied:
+
+1. *Bit-packing* — each 174-bit generator column is packed into three
+   `uint64_t` words, so an encode is 3 word-XORs per set bit instead of a
+   ~174-byte XOR.
+2. *GF(2) linearity* — `encode(m0 ^ mi) = encode(m0) ^ encode(mi)`. `c0 =
+   encode(m0)` is precomputed once, so each reprocessing candidate is one
+   packed column-XOR from a per-pattern base. Hamming weight and weighted
+   distance are taken directly from packed words (popcount + ascending
+   bit-scan, same accumulation order), so the full unpack happens only on an
+   actual `dmin` improvement. The order-2 (npre2) candidate loop is likewise
+   packed (apmask overlap = 3× AND+OR, weight = popcount).
+
+All integer arithmetic, so the output is **bit-identical** to the
+reference.
+
+### Measured result (depth 3, single thread)
+
+| | instructions (1 file) | wall-clock (8 files) |
+|---|---|---|
+| before | 20.0 B | 20.2 s |
+| after  |  8.67 B | 11.1 s |
+
+~1.82× faster at depth 3. Depth 2 is essentially unchanged because the OSD
+reprocessing loops barely run there. `osd174_91` self-cost dropped from 76% to
+43% of the depth-3 profile.
+
+## Correctness / regression
+
+Both gates compare the decoder byte-for-byte against the golden output of the
+original `express8_decode_min`:
+
+```
+BIN=./express8c_decode_c ./regress.sh     # depth 2, 54 files  -> 54 PASS
+BIN=./express8c_decode_c ./regress3.sh    # depth 3, 54 files  -> 54 PASS
+```
+
+## Second exact pass: OSD word arithmetic, early stop, sync8 tone sums
+
+Three more changes, all bit-identical (proof below):
+
+1. *OSD, rest of the GF(2) work on words.* The reliability-ordered generator
+   is kept as packed rows, so the Gaussian elimination is 3 word-XORs per row
+   instead of 174 byte-XORs, and a packed row doubles as the encode column (the
+   byte transpose is gone). The order-1 parity patterns are XOR + popcount on
+   words; the npre2 hash patterns are integers (`pattern(i1,i2) =
+   pattern(i1) ^ pattern(i2)`), and the pair weight / apmask overlap tests are
+   O(1). Popcount is inlined where x86-64 lacks `-mpopcnt` (the libgcc call
+   alone was 2% of depth 3).
+   The note above that the elimination is "under ~1-2%" holds only at `-O3`,
+   where gcc vectorises the byte loop; `build_api.sh` compiles at `-O2`, and
+   there that one loop was 11.7% of depth 2.
+2. *OSD, early stop.* A test codeword's distance is a sum of |llr| terms,
+   which are never negative, added in a fixed order. Rounding a float sum of
+   non-negative terms never makes it smaller, so once the partial sum reaches
+   the best distance so far the candidate cannot win (`dd < dmin` would reject
+   it) and the sum stops. The kept terms and their order are unchanged, so
+   every accepted distance has the same bits. Order-1 sums skip the zero terms
+   only when every weight is finite (0*inf is NaN); otherwise they add every
+   term as before.
+3. *sync8, tone sums.* The 7-tone power sum at a time step depends on the bin
+   and the time step, not on the lag, but was recomputed in the lag loop (up
+   to 21 uses each). It is now tabulated once per bin, with the same additions
+   in the same order.
+
+### Measured result (single thread, busiest corpus file 241002_075830)
+
+| build | depth | instructions before | after |
+|---|---|---|---|
+| `-O2` (`build_api.sh`) | 2 | 8.37 B | 5.27 B |
+| `-O2` | 3 | 20.25 B | 10.49 B |
+| `-O3` | 2 | 5.77 B | 4.82 B |
+| `-O3` | 3 | 13.29 B | 9.84 B |
+
+`osd174_91` alone: 3.57 B → 0.67 B at `-O2` depth 2, 12.15 B → 2.60 B at
+`-O2` depth 3. Wall clock over all 54 files: `-O2` depth 2
+33.7 → 19.2 s, depth 3 76.6 → 37.2 s; `-O3` depth 2 24.4 → 18.6 s, depth 3
+53.9 → 35.9 s. API server (`build_api.sh`, `FT8_THREADS=4`, 2 cores), average
+per `/api/analyze`: depth 2 0.405 → 0.245 s, depth 3 0.832 → 0.445 s.
+
+### Proof of exactness
+
+`regress.sh` and `regress3.sh` compare printed decodes, which would hide a
+last-bit change in a soft value. A separate test program (no longer in this
+branch) held the old and new `osd174_91` / `sync8`, ran both on every call and
+compared all outputs bitwise, `dmin` included:
+
+- corpus, depth 2: 19,888 OSD calls, 251 sync8 calls, 0 mismatches
+- corpus, depth 3: 49,659 OSD calls, 257 sync8 calls, 0 mismatches
+- random-input OSD fuzz (ndeep 0..5, apriori masks, ties, zeros, inf/NaN):
+  20,460 calls, 0 mismatches
+
+Also: `regress.sh` / `regress3.sh` 54/54 at `-O2`, `-O3` and `FT8_THREADS=4`;
+108 `/api/analyze` responses byte-identical between old and new servers.
+
+## Third exact pass: memory, initialisation, copies, and a leak
+
+An audit of every array allocation (valgrind DHAT) and every initialisation
+site in the decode path. All changes are bit-identical (proof below).
+
+| Change | Before | After |
+|---|---|---|
+| `four2a`: FFT in place on the caller's array when its SIMD alignment matches the planning buffer (FFTW's rule for reusing a plan), copy only otherwise | copy in + copy out of every transform (3.3% of depth 2) and a 1.4-1.5 MB buffer per plan per thread (5.2 MB) | no copies, no buffers on the corpus |
+| `sync8` workers free their per-thread FFT buffers on exit | **leak**: 150 KB per decode (valgrind "definitely lost"); the API server grew ~11 MB per 54 requests without bound | 0 bytes lost |
+| `ft8_downsample`: band written straight to its rotated slot | zero-fill + copy + rotate through a temp with two `%` per element (1.6%) | one pass |
+| `gen_ft8wave`: first touch of each phase sample stores `0.0f + term` | 600 KB zero-fill per subtraction | none |
+| OSD box/fetch tables: keep `fp` at -1 between calls, restore only the heads a call set; `np` set on insert; `indexes` not reset | 31,000 stores per OSD call (~1%) | one `np` store per inserted pair (4,095 at k=91) + 2 per head used |
+| OSD `fp` table sized for the largest ntau the code uses (17) | 2.1 MB (525,001 entries) | 0.5 MB, filled as needed |
+| Decode context: dead OSD tables removed (moved per thread long ago) | 2.2 MB allocated per context (per API request), never touched | gone |
+| `ds_cx` sized for an in-place r2c of 192000 reals; not zero-filled (filled every pass before any read) | 1.5 MB + zero-fill per context | 0.77 MB |
+| Subtraction window spectrum: no zero-fill (cshift writes it all); FFT via `four2a`'s plan cache | zero-fill + a fresh FFTW plan per context | cached plan |
+| `subtractft8`: refine trials read `dd0` and write the residual to `xbuf`; the final refined subtraction runs in place; `xbuf` only when refining; the unused `camp` buffer removed | 720 KB copy per trial + 2 full copies per refined signal; 5.5 MB requested per call (4.1 MB once gcc drops the unused `camp`) | 2.6 MB per call (+0.7 MB when refining) |
+| `sync8` spectrum and sync surface sized to the searched band (`get_spectrum_baseline_`, which clamps the band, now runs first) | 1920 bins stored, ~1290 read | only what is read |
+
+### Measured result
+
+- Peak heap of one decode (DHAT, busiest file): 21.8 MB → 11.5 MB.
+- API server (`FT8_THREADS=4`) resident memory under repeated requests: old
+  build 80 → 92 → 103 → 114 MB, still growing (the leak); new build 19.1 MB,
+  flat.
+- Instructions (busiest file, `-O2`): depth 2 5.27 B → 4.92 B, depth 3
+  10.49 B → 9.76 B. All 54 files, 1 thread: depth 2 19.5 → 17.8 s,
+  depth 3 37.0 → 34.8 s. API average per request: depth 2 0.252 → 0.231 s,
+  depth 3 0.444 → 0.413 s.
+
+### Proof of exactness
+
+Another test program (no longer in this branch) was linked into the old and the
+new version. It hashed the decoder's inner values -- the residual audio at every
+sync8 call and after every subtraction, every candidate, the downsampled signal,
+symbol spectra, soft bits, every decode result -- for each corpus file at depth
+2 and 3, with 1 thread (all hooks) and 4 threads (the hooks whose order is
+fixed). Checked against itself (identical) and against a one-ulp change to a
+single scale factor in sync8 (caught at both depths) before use.
+
+- pipeline fingerprint vs the previous commit: 216 decodes bit-identical
+- old against new OSD and sync8, call by call, including a new fuzz mode
+  mixing ndeep 3..5 in one thread for the persistent `fp` table: 0 mismatches
+- `regress.sh` / `regress3.sh` 54/54; valgrind memcheck on the 4-thread build:
+  0 errors, 0 bytes lost
+
+### Found, not changed: refine-dt power measured over the wrong span
+
+In the refine-dt trials, upstream WSJT-X measures the residual power with
+`four2a(cx,NFFT,1,-1,0)` -- a real FFT of all 180,000 samples. The
+original express8 changed it to `NFFT/2` while keeping `df=12000.0/NFFT`, and this
+decoder carries that.
+The FFT then covers only the first 90,000 samples (7.5 s of the 12.6 s signal)
+and the summed bins sit at twice the intended frequency; for f0 above about
+2.9 kHz the sum runs past the FFT output into raw time samples. The goldens
+include this behaviour, so correcting it changes decodes (depth 3, and the
+stage-50 subtraction of early decodes at depth 2) and must be judged on yield.

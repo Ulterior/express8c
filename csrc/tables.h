@@ -1,0 +1,36 @@
+/* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
+/* tables.h -- constants computed once per process and shared, read-only, by
+ * every decode context and thread. */
+#ifndef FT8_TABLES_H
+#define FT8_TABLES_H
+#include <stdint.h>
+#include "../ft8_constants.h"
+
+typedef struct {
+    /* LDPC graph. An edge is (slot, check); chk_bit gives its bit, bit_edge the
+     * three edges of a bit as slot*NCHK_PAD+check. Missing 7th slots point at
+     * bit N, which is always 0; chk_has is their mask. */
+    int32_t  chk_bit[NSLOT][NCHK_PAD], chk_has[NSLOT][NCHK_PAD];
+    int32_t  bit_edge[BIT_CHECKS][NBIT_PAD];
+    uint64_t gcol[LDPC_N][2];               /* generator matrix columns, 91 bits   */
+    uint32_t crc_bit[LDPC_K];               /* CRC-14 syndrome of each message bit */
+    /* Costas tones at 200 S/s, shifted by each trial frequency offset */
+    float csr[NDELF][NCOSTAS][NSPS2], csi[NDELF][NCOSTAS][NSPS2];
+    /* recombination of half-size complex FFTs into real-input spectra */
+    float tw3840r[NH_SPEC+LANES], tw3840i[NH_SPEC+LANES];              /* e^{-2 pi i k/3840}       */
+    float twAr[TW_COARSE], twAi[TW_COARSE], twBr[TW_FINE], twBi[TW_FINE];          /* e^{-2 pi i k/192000}: k = TW_FINE*a+b */
+    float window[NFFT_SPEC];           /* baseline spectrum window            */
+    float taper[TAPER_BINS+1];                  /* band edges of the downsampler       */
+    /* transmitted phase: GFSK pulse integrals for the previous, current and next
+     * symbol. ph_cum: at each phase block; ph_dev: within the block. */
+    double ph_cum[PULSE_SYMBOLS][NSPS/PHB+1];
+    float  ph_dev[PULSE_SYMBOLS][NSPS];
+    float  ramp[NSPS/RAMP_FRACTION];
+    /* subtraction low-pass filter */
+    float  flt_c[SUBD], flt_s[SUBD];
+    double rot_c[SUBROT], rot_s[SUBROT], filt_end[2][SUBROT/2+2], filt_sum;
+} ft8_tables;
+
+extern ft8_tables ft8_tab;
+void ft8_tables_init(const signed char *osd_gen);   /* once; see decode_context.c */
+#endif

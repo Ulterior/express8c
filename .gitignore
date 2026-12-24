@@ -1,0 +1,7 @@
+build/
+build_win/
+express8c_decode_c
+express8c_encode
+*.exe
+*.o
+*.png

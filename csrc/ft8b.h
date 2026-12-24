@@ -1,0 +1,20 @@
+/* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
+/* ft8b.h -- see ft8b.c */
+#ifndef FT8B_H
+#define FT8B_H
+#include "state.h"
+typedef struct {                       /* what all candidates of a pass share */
+    const ft8_state *S; void *ctx;
+    int nQSOProgress, nfqso, nftx, ndeep, nzhsym, lapon, lapcqonly, napwid, nagain, ncontest;
+    const char *mycall12, *hiscall12; const int *apsym, *aph10;
+} ft8b_env;
+typedef struct {
+    int ok;                            /* a message was decoded */
+    int tried;                         /* if not: TRY_SYNC_FAIL, TRY_FAIL, or 0 = do not remember */
+    int nharderrors, iaptype, itone[NSYMBOLS];
+    float f1, xdt, xsnr, dmin;         /* refined frequency and time */
+    char c77[MSGBITS], msg37[MSGLEN];  /* message bits; msg37 is filled in later, by the caller */
+} ft8b_result;
+void ft8b_prepare(const ft8b_env *E);
+void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R);
+#endif
