@@ -29,6 +29,9 @@ symbols, and 21 of them are sync symbols with known tones.
 - If the error correction fails, what it has learnt about the bits after 6 rounds goes back into
   the tracker as known probabilities of the tones, twice at most. Later rounds would be as good,
   but they are chaotic: rounding would change the messages.
+- Next to strong signals the probabilities get below 1e-38, where processors are very slow. A
+  constant power of 2 keeps the products above that, and gains below 1e-32 are left out. That
+  saves 8% of the time, and the output is the same.
 - A symbol with more than 2.2 times the usual noise was hit by a pulse, and counts less.
 - A message with more than 24 corrected bits is dropped if it explains the recording much worse
   than a random message is expected to.
@@ -60,7 +63,7 @@ to 70 Hz away; a busy band has 15 to 39 signals.
   depth 3. In 6,000 recordings of noise: none.
 - The 54 recordings: 403 to 444 messages at depth 2 and 415 to 448 at depth 3, none lost. Of the
   41 new ones at depth 2, 31 have a callsign that is also decoded in another recording.
-- Time per recording with 4 threads: 20 to 49 ms at depth 2, 40 to 87 ms at depth 3.
+- Time per recording with 4 threads: 20 to 46 ms at depth 2, 40 to 86 ms at depth 3.
 - 1, 3 and 4 threads, with and without AVX2, Linux and Windows: the same output for all 54
   recordings.
 

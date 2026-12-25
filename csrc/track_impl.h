@@ -133,24 +133,27 @@ KIN float KN(total)(const KN(gain_t) *g, int levels) {
     v8f s = g->v[0][0] + g->v[0][1]; for (int l = 1; l < levels; l++) s += g->v[l][0] + g->v[l][1];
     return KN(hsum)(s);
 }
-/* one symbol further, or back */
+/* one symbol further, or back; what is less than TRK_GAIN_MIN becomes 0 */
 KIN void KN(wander)(KN(gain_t) *g, float scale, const track_model *M, const float *taps, int lo, int hi) {
-    KN(gain_t) o; const int levels = M->levels;
+    KN(gain_t) o; const int levels = M->levels; const v8f least = SET8(TRK_GAIN_MIN);
+#define ABOVE(x) SEL8((x) > least, x, SET8(0.0f))
     for (int l = 0; l < levels; l++) o.v[l][0] = o.v[l][1] = SET8(0.0f);
     for (int h = lo; h <= hi; h++) {                           /* turned by h phases: phase q gets what was at q - h */
         const v8i from = (v8i){0,1,2,3,4,5,6,7} - h, other = -((from >> 3) & 1);
-        const v8f w = SET8(taps[h + TRK_PHASES/2]*scale);
+        const v8f w = SET8(taps[h + TRK_PHASES/2]);
         for (int l = 0; l < levels; l++) {
             v8f a = KN(permute)(g->v[l][0], from & 7), b = KN(permute)(g->v[l][1], from & 7);
             o.v[l][0] += w*SEL8(other, b, a); o.v[l][1] += w*SEL8(other, a, b);
         }
     }
-    if (levels == 1) { g->v[0][0] = o.v[0][0]; g->v[0][1] = o.v[0][1]; return; }
+    for (int l = 0; l < levels; l++) for (int i = 0; i < 2; i++) o.v[l][i] *= SET8(scale);
+    if (levels == 1) { g->v[0][0] = ABOVE(o.v[0][0]); g->v[0][1] = ABOVE(o.v[0][1]); return; }
     for (int i = 0; i < 2; i++) {
         v8f s = SET8(0.0f); for (int l = 0; l < levels; l++) s += o.v[l][i];
         s = s*SET8((1.0f - M->stay)/(float)levels);
-        for (int l = 0; l < levels; l++) g->v[l][i] = SET8(M->stay)*o.v[l][i] + s;
+        for (int l = 0; l < levels; l++) { v8f x = SET8(M->stay)*o.v[l][i] + s; g->v[l][i] = ABOVE(x); }
     }
+#undef ABOVE
 }
 
 /* Runs models first ... last-1. tone: the tones are these; if not, prior (or NULL) has the log-likelihood ratios of the bits
@@ -172,7 +175,7 @@ KFN float KN(track)(track_t *T, int first, int last, const int *tone, const floa
         for (int l = last > TRK_STEADY ? 0 : 1; l <= (first < TRK_STEADY ? TRK_LEVELS : 0); l++) {
             v8f a = SET8(0.0f), b = a;
             for (int t = 0; t < NTONES; t++) if (pt[k][t] > 0.0f) { v8f w = SET8(pt[k][t]); a += w*LD8(T->like[k][l][t]); b += w*LD8(T->like[k][l][t] + LANES); }
-            ST8(T->sum[k][l], a); ST8(T->sum[k][l] + LANES, b);
+            ST8(T->sum[k][l], a*SET8(TRK_SCALE)); ST8(T->sum[k][l] + LANES, b*SET8(TRK_SCALE));
         }
     }
     float ev[TRK_MODELS], most = NEGH;
@@ -183,7 +186,7 @@ KFN float KN(track)(track_t *T, int first, int last, const int *tone, const floa
         for (int k = 0; k < NSYMBOLS; k++) {
             for (int l = 0; l < n; l++) for (int i = 0; i < 2; i++) { ST8(T->fwd[m][k][l] + i*LANES, g.v[l][i]); g.v[l][i] = g.v[l][i]*LD8(T->sum[k][l0 + l] + i*LANES); }
             float s = KN(total)(&g, n); if (!(s > 0.0f)) s = FLOAT_TINY;
-            prod *= s; if (prod < TRK_TINY) { lg += KN(ln)(prod); prod = 1.0; }
+            prod *= s/(double)TRK_SCALE; if (prod < TRK_TINY) { lg += KN(ln)(prod); prod = 1.0; }
             KN(wander)(&g, 1.0f/s, M, M->ahead, M->lo, M->hi);
         }
         ev[m] = (float)(lg + KN(ln)(prod)); if (ev[m] > most) most = ev[m];

@@ -27,6 +27,16 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
 54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
 
+With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, and 448 instead of 415 at depth 3):
+
+| Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
+|---|---|---|---|---|
+| [express8c](https://github.com/Ulterior/express8c) (C) | 77 ms | 143 ms | 46 ms | 86 ms |
+| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 575 ms | 1094 ms | – | – |
+| [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 178 ms | 307 ms | 106 ms | 172 ms |
+| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 301 ms | 507 ms | 167 ms | 282 ms |
+| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 89 ms | 170 ms | 53 ms | 98 ms |
+
 | Program | Does |
 |---|---|
 | `express8c_decode_c` | decodes a WAV file |
@@ -169,8 +179,8 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 343 | 21 ms | 14 ms |
 | 2 | Three stages, stronger error correction | 403 | 37 ms | 25 ms |
 | 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 73 ms | 45 ms |
-| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 88 ms | 54 ms |
-| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 159 ms | 94 ms |
+| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 83 ms | 52 ms |
+| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 151 ms | 90 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.

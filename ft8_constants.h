@@ -251,6 +251,10 @@
 #define TRK_UNLIKELY   5.0f     /* models this much (e^5) less likely than the best are left out */
 #define TRK_SNR_MIN    0.5f     /* signal to noise in a tone is taken as at least this ... */
 #define TRK_SNR_MAX   40.0f     /*   ... and at most this                      */
+/* The numbers of the tracker have to stay above the least normal one, 1e-38, below which processors are very slow. So the
+ * likelihoods, which go down to e^-80, are multiplied by a power of 2, and gains less likely than this are left out. */
+#define TRK_SCALE   0x1p110f
+#define TRK_GAIN_MIN 1e-32f
 #define TRK_PULSE      2.2f     /* a symbol with this many times the usual noise was hit by a pulse */
 #define TRK_WEAK_TONES 6.4f     /* mean noise of the tones but the strongest, in units of one tone */
 #define TRK_TONE_NOISE_MIN 0.8f /* least noise of one tone, relative to the mean */
