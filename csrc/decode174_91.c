@@ -10,13 +10,14 @@
 #include "kernels.h"
 
 /* Returns the number of hard errors corrected, or -1. cw: the codeword (its
- * first 77 bits are the message); dmin: weight of the corrected bits. */
-int decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin) {
+ * first 77 bits are the message); dmin: weight of the corrected bits. learnt, if not
+ * NULL: the LLRs of round BP_LEARNT, if belief propagation got that far. */
+int decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin, float *learnt) {
     float zsave[OSD_MAX_TRIES][NBIT_PAD];
     int nhard;
     if (maxosd > OSD_MAX_TRIES) maxosd = OSD_MAX_TRIES;
     *dmin = 0.0f;
-    if (ft8_kern->bp(llr, apmask, maxosd > 0 ? maxosd : 0, zsave, cw)) {
+    if (ft8_kern->bp(llr, apmask, maxosd > 0 ? maxosd : 0, zsave, cw, learnt)) {
         nhard = 0;
         for (int i = 0; i < LDPC_N; i++) if ((2*cw[i]-1)*llr[i] < 0.0f) nhard++;
     } else {

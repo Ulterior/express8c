@@ -149,6 +149,7 @@
 #define SYNCMIN_EARLY  2.0f     /* threshold for candidates                    */
 #define SYNCMIN_NORMAL 1.6f
 #define SYNCMIN_DEEP   1.3f
+#define SYNCMIN_TRACK  1.3f     /* with the channel tracker                    */
 #define SYNC_LAG_MAX     62
 #define SYNC_LAG_NEAR    10
 #define SYNC_LAGS      (2*SYNC_LAG_MAX+1)
@@ -201,6 +202,8 @@
 #define BP_STALL          5     /* give up after this many rounds without gain */
 #define BP_MIN_ITER      10     /*   ... but not before this one               */
 #define BP_MIN_CHECKS    15     /*   ... nor with so few checks unsatisfied    */
+#define BP_LEARNT         6     /* the round that tells the channel tracker what it has learnt. If it does not
+                                 * converge, later ones are chaotic: rounding would change the messages */
 
 /* ordered-statistics decoding */
 #define OSD_MAX_TRIES     3     /* sets of soft bits tried after BP            */
@@ -219,16 +222,59 @@
 #define BYTE_VALUES     256
 #define BYTE_MASK      0xff
 
+/* channel tracker, see csrc/track_impl.h. The gain of the channel is one of TRK_LEVELS
+ * amplitudes and TRK_PHASES phases. */
+#define TRK_LLR        NLLR     /* number of its set of soft bits              */
+#define TRK_PHASES       16
+#define TRK_LEVELS        3
+#define TRK_FAST          0     /* models: first one where the gain fades fast, ...  */
+#define TRK_SLOW          1     /*   ... then slowly, ...                      */
+#define TRK_SLOW_OFFSETS  1     /*   ... with this many frequency offsets each way ... */
+#define TRK_LOOSE        (TRK_SLOW + 2*TRK_SLOW_OFFSETS + 1)    /*   ... then one where the phase says next to nothing, ... */
+#define TRK_STEADY       (TRK_LOOSE + 1)        /*   ... then those where it does not fade, ... */
+#define TRK_STEADY_OFFSETS 5
+#define TRK_MODELS       (TRK_STEADY + 2*TRK_STEADY_OFFSETS + 1)
+#define TRK_OFFSET     0.2f     /* one offset: radians per symbol, 0.2 Hz      */
+#define TRK_FAST_STEP  0.8f     /* how much the phase wanders per symbol: standard deviation ... */
+#define TRK_SLOW_STEP  0.4f
+#define TRK_LOOSE_STEP 3.0f
+#define TRK_STEADY_STEP 0.2f
+#define TRK_FAST_STAY  0.5f     /*   ... and the probability that the amplitude stays */
+#define TRK_SLOW_STAY  0.7f
+#define TRK_LOOSE_STAY 0.5f
+#define TRK_TAP_MIN    1e-4f    /* less likely steps are left out              */
+#define TRK_ROUNDS        2     /* rounds with what the error correction has learnt ... */
+#define TRK_FEEDBACK   0.8f     /*   ... and the share of it that is used      */
+#define TRK_FEEDBACK_MAX 8.0f
+#define TRK_KNOWN     20.0f     /* log-likelihood ratio of a bit that is known a priori */
+#define TRK_OSD_TRIES     2
+#define TRK_UNLIKELY   5.0f     /* models this much (e^5) less likely than the best are left out */
+#define TRK_SNR_MIN    0.5f     /* signal to noise in a tone is taken as at least this ... */
+#define TRK_SNR_MAX   40.0f     /*   ... and at most this                      */
+#define TRK_PULSE      2.2f     /* a symbol with this many times the usual noise was hit by a pulse */
+#define TRK_WEAK_TONES 6.4f     /* mean noise of the tones but the strongest, in units of one tone */
+#define TRK_TONE_NOISE_MIN 0.8f /* least noise of one tone, relative to the mean */
+/* what a candidate has to reach: log of its probability against noise alone */
+#define TRK_QUICK     15.0f     /* in the quick test                           */
+#define TRK_FIRST     12.0f     /* with the model TRK_FAST                     */
+#define TRK_ALL       25.0f     /* with all models                             */
+/* a message with many errors has to explain the recording better than chance, less a margin,
+ * as no model of the channel is exact: this much, and this share of the evidence for a signal */
+#define TRK_CHECK_ERRORS 24
+#define TRK_CHECK_SLACK 10.0f
+#define TRK_CHECK_SHARE 0.01f
+
 /* a-priori decoding: QSO state and the types of known message */
 #define QSO_STATES        6
-#define AP_MAX_PASSES     4
-#define AP_PASSES {2,2,2,4,4,3} /* passes for each QSO state                   */
+#define AP_MAX_PASSES     5
+#define AP_PASSES {2,2,2,5,5,3} /* passes for each QSO state                   */
 #define AP_CQ             1     /* CQ ??? ???                                  */
 #define AP_MYCALL         2     /* MyCall ??? ???                              */
 #define AP_BOTH_CALLS     3     /* MyCall DxCall ???                           */
 #define AP_RRR            4     /* MyCall DxCall RRR                           */
 #define AP_73             5
-#define AP_RR73           6
+#define AP_RR73           6     /* sent as a locator, as most programs do      */
+#define AP_RR73_REPORT    7     /* sent as a report, as WSJT-X does from version 3.3 on; counts as AP_RR73 */
 #define AP_UNKNOWN       99     /* marks a callsign that is not known          */
 #define AP_WIDTH         75     /* Hz around the QSO frequency                 */
 #define AP_LLR_GAIN   1.01f
@@ -541,6 +587,7 @@
 #define OPT_PNG          "--png"
 #define OPT_PNG_FILE     "--png="
 #define OPT_REFINE_FIX   "--refine-fix"
+#define OPT_EXTRA_DEEP   "--extra-deep"
 #define ENV_SPECTROGRAM  "FT8_SPECTROGRAM"
 #define EXT_WAV          ".wav"
 #define EXT_PNG          ".png"
@@ -740,6 +787,23 @@
 #define DB_PER_BEL     10.0f            /* dB = 10 log10(ratio) ...            */
 #define BEL_PER_DB      0.1f            /*   ... and ratio = 10^(dB/10)        */
 #define PERCENT         0.01f
+
+/* e^x: 2^n times a polynomial of x less n ln 2, which is subtracted in two parts */
+#define LN2         0.693147180559945309417
+#define ONE_OVER_LN2 1.44269504f
+#define SQRT2       1.41421356237309504880
+#define LN2_A       0.693359375f
+#define LN2_B      -2.12194440e-4f
+#define EXP_X3      1.66666667e-1f
+#define EXP_X4      4.31e-2f            /* a little more than 1/24, for the terms left out */
+#define EXP_MIN    -80.0f               /* anything less counts as this        */
+#define FLOAT_EXP_SHIFT 23              /* the exponent in the bits of a float */
+#define FLOAT_TINY  1e-37f
+#define DOUBLE_EXP_SHIFT 52             /* the same for a double, its offset, the bits of the fraction and of 1.0 */
+#define DOUBLE_EXP_BIAS 1023
+#define DOUBLE_FRACTION 0x000FFFFFFFFFFFFFULL
+#define DOUBLE_ONE  0x3FF0000000000000ULL
+#define TRK_TINY    1e-200              /* products of probabilities go into a logarithm below this */
 
 /* tanh x = x (P1 + P3 x^2 + ... + P13 x^12)/(Q0 + Q2 x^2 + Q4 x^4 + Q6 x^6) for
  * |x| <= TANH_LIMIT; beyond it tanh is 1 to float accuracy */

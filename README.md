@@ -118,17 +118,17 @@ FT8_THREADS=8 ./build_linux.sh
 ## Decoder
 
 ```
-express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--refine-fix]
+express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep]
 ```
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `<wav>` | required | Recording to decode, see [Input](#input) |
-| `depth` | 1 | 1, 2 or 3: how hard to search, see [Depth](#depth) |
+| `depth` | 1, or 2 with `--extra-deep` | 1, 2 or 3: how hard to search, see [Depth](#depth) |
 | `hashtable_file` | none | Remembers callsigns between runs, see [Hashed callsigns](#hashed-callsigns) |
 | `--png` | off | Draw a [spectrogram](#spectrogram) next to the WAV, with the extension `.png` |
 | `--png=FILE` | off | Draw it to `FILE` |
-| `--refine-fix` | off | Find a few more signals on busy bands, see [below](#--refine-fix) |
+| `--extra-deep` | off | Decode weaker signals; takes longer, see [below](#--extra-deep) |
 
 The two `--` options can stand anywhere. The others go by position, so to give a
 hash table file you must also give the depth.
@@ -171,17 +171,32 @@ underneath can be decoded next.
 Depth 3 finds more in total, but it can miss a signal in a particular recording that
 depth 2 finds.
 
-### `--refine-fix`
+### `--extra-deep`
 
-The original decoder has a small error in how it refines the start time of a signal.
-With this option the decoder first does its normal work and then repeats the later
-stages with the error corrected. New messages are added at the end of the list. The
-normal results stay the same, so nothing is lost.
+Decodes signals that are about 1 dB weaker, and many more next to strong ones, but takes
+more than twice as long. The normal soft decisions compare tones within groups of up to 3
+symbols. With this option the decoder follows the phase and strength of a signal through
+all 79 symbols. It also refines the timing of the signals that it subtracts, and at depth 3
+it repeats the later stages once more, in another way, to find what is left.
 
-- It works at depth 2 and 3 and has no effect at depth 1.
-- In the 54 test recordings it adds 1 message at depth 2 and 5 at depth 3. Of 72,000
-  synthetic signals it gained 167 and lost none; false decodes rose from 14 to 17.
-- It takes about 40% longer, and up to 75% longer on a very crowded band.
+```sh
+./express8c_decode_c wavs/240822_182015.wav 2 --extra-deep
+```
+
+| Depth | Decodes in the 54 test recordings | Lost | Takes about |
+|---|---|---|---|
+| 2 | 444 instead of 403 | none | 2.5 times as long |
+| 3 | 448 instead of 415 | none | 2.2 times as long |
+
+- It works at depth 2 and 3. If you give no depth, it uses depth 2.
+- On a crowded band it can lose a few signals that the normal decoder finds, but it finds many
+  more: of synthetic busy bands it decoded 75% of the signals instead of 69% at depth 2.
+- False decodes in 2,550 synthetic recordings: 9 at depth 2 instead of 3, and 13 at depth 3
+  instead of 9. In 6,000 recordings of noise alone there were none.
+- `--refine-fix` of earlier versions still works by itself. It is the last part of
+  `--extra-deep` at depth 3.
+
+[OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding) has the method and all measurements.
 
 ### Output
 
@@ -402,7 +417,7 @@ int decode_slot(void *ctx, int16_t *samples) {
     p.audio_samples = samples;
     p.ndepth = 2;                      /* 1, 2 or 3 */
     p.nfa = 200; p.nfb = 4000;         /* band to search, Hz */
-    p.refine_fix = false;              /* true: as --refine-fix */
+    p.extra_deep = false;              /* true: as --extra-deep */
     if (decode_ft8(&p, &out) != 0) return -1;
     for (size_t i = 0; i < out.cnt; i++)
         printf("%4d dB %5.1f s %6.1f Hz  %s\n", found[i].snr, found[i].dr, found[i].freq, found[i].decoded);
@@ -438,7 +453,7 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `ndepth` | 1 | Depth, 1 to 3 |
 | `nfa`, `nfb` | 200, 4007 | Band to search in Hz, limited to 100 to 4910 |
 | `nfqso` | 1500 | Candidates within 10 Hz of this frequency are tried first |
-| `refine_fix` | false | As `--refine-fix` |
+| `extra_deep` | false | As `--extra-deep`; needs depth 2 or 3 |
 | `apriori` | false | Use known callsigns to decode weaker signals |
 | `myCall`, `hisCall` | `K1ABC`, `W9XYZ` | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |

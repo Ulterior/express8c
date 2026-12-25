@@ -78,9 +78,9 @@ extern int  export_hash_table(void *ctx, const char *path);
 /* All options: optionally import a callsign hash-table sidecar before
  * decoding and export the (accumulated) table afterward, so hashed callsigns
  * <...> heard in earlier windows resolve to real calls in later ones. Pass
- * NULL for hin/hout to disable. refine_fix: see decodeParamsFT8. */
+ * NULL for hin/hout to disable. refine_fix, extra_deep: see decodeParamsFT8. */
 int ft8_decode_buffer_opt(int16_t *samples, int nsamples, int depth, decodeArray *out,
-                          const char *hin, const char *hout, bool refine_fix) {
+                          const char *hin, const char *hout, bool refine_fix, bool extra_deep) {
     (void)nsamples;
     void *ctx = NULL;
     float dummy = 0.0f;
@@ -99,6 +99,7 @@ int ft8_decode_buffer_opt(int16_t *samples, int nsamples, int depth, decodeArray
     p.ndepth = depth;
     p.audio_samples = samples;
     p.refine_fix = refine_fix;
+    p.extra_deep = extra_deep;
 
     out->cnt = 0;
     int rc = decode_ft8(&p, out);
@@ -111,26 +112,28 @@ int ft8_decode_buffer_opt(int16_t *samples, int nsamples, int depth, decodeArray
 /* The reusable decode entry point.
  * samples: 12000 Hz mono int16 (up to 180000). Fills 'out' with results. */
 int ft8_decode_buffer(int16_t *samples, int nsamples, int depth, decodeArray *out) {
-    return ft8_decode_buffer_opt(samples, nsamples, depth, out, NULL, NULL, false);
+    return ft8_decode_buffer_opt(samples, nsamples, depth, out, NULL, NULL, false, false);
 }
 
 static void usage(const char *prog) {
-    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_REFINE_FIX "]\n", prog);
+    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_EXTRA_DEEP "]\n", prog);
 }
 
 int main(int argc, char **argv) {
     const double t_wall0 = wall_now(), t_cpu0 = cpu_now();
-    /* Pull "--png[=FILE]" and "--refine-fix" out of argv before the positional parse, so the
+    /* Pull the options out of argv before the positional parse, so the
      * existing <wav> [depth] [hashtable] contract (and regress.sh) is unchanged.
-     * With no =FILE, the name is derived from the WAV. */
+     * --refine-fix is the second round of --extra-deep alone, for command lines made for
+     * earlier versions. With no =FILE, the name is derived from the WAV. */
     const char *pngfile = NULL;
     char pngauto[PATH_LEN];
     int wantpng = 0;
-    bool refine_fix = false;
+    bool refine_fix = false, extra_deep = false;
     { int w = 1;
       for (int i = 1; i < argc; i++) {
           if (!strcmp(argv[i], OPT_PNG)) { wantpng = 1; continue; }
           if (!strcmp(argv[i], OPT_REFINE_FIX)) { refine_fix = true; continue; }
+          if (!strcmp(argv[i], OPT_EXTRA_DEEP)) { extra_deep = true; continue; }
           if (!strncmp(argv[i], OPT_PNG_FILE, STR_LEN(OPT_PNG_FILE))) { wantpng = 1; pngfile = argv[i] + STR_LEN(OPT_PNG_FILE); continue; }
           if (argv[i][0] == '-' && argv[i][1]) {
               fprintf(stderr, "unknown option %s\n", argv[i]);
@@ -144,7 +147,7 @@ int main(int argc, char **argv) {
     if (getenv(ENV_SPECTROGRAM)) { wantpng = 1; pngfile = getenv(ENV_SPECTROGRAM); }
 
     if (argc < 2) { usage(argv[0]); return EXIT_USAGE; }
-    int depth = DEPTH_DEFAULT;
+    int depth = extra_deep ? DEPTH_NORMAL : DEPTH_DEFAULT;
     if (argc >= 3) {
         const char *d = argv[2];
         if (d[0] < '0'+DEPTH_FAST || d[0] > '0'+DEPTH_DEEP || d[1]) {
@@ -153,6 +156,11 @@ int main(int argc, char **argv) {
             return EXIT_USAGE;
         }
         depth = d[0] - '0';
+        if (extra_deep && depth < DEPTH_NORMAL) {
+            fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n");
+            usage(argv[0]);
+            return EXIT_USAGE;
+        }
     }
     const char *hashfile = (argc >= 4) ? argv[3] : NULL;  /* import+export sidecar */
 
@@ -170,7 +178,7 @@ int main(int argc, char **argv) {
     printf(CSV_HEADER);
     /* the sync curve is only captured when we are going to draw it */
     ft8_sync_capture_enable(wantpng);
-    ft8_decode_buffer_opt(samples, n, depth, &arr, hashfile, hashfile, refine_fix);
+    ft8_decode_buffer_opt(samples, n, depth, &arr, hashfile, hashfile, refine_fix, extra_deep);
     for (size_t i = 0; i < arr.cnt; i++) {
         decodeResult *r = &arr.results[i];
         printf(CSV_ROW,

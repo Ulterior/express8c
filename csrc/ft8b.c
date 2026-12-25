@@ -9,17 +9,18 @@
 #include "state.h"
 #include "fft.h"
 #include "ft8b.h"
-extern int  decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin);
+#include "simd.h"
+extern int  decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin, float *learnt);
 extern void get_ft8_tones_from_77bits(signed char *msgbits, int *itone, void *ctx);
 extern int  unpack77_check(char *c77, void *ctx);
 extern void *ctx_ft8b_mcq(void*),*ctx_ft8b_mcqru(void*),*ctx_ft8b_mcqfd(void*),*ctx_ft8b_mcqtest(void*),
-            *ctx_ft8b_mcqww(void*),*ctx_ft8b_mrrr(void*),*ctx_ft8b_m73(void*),*ctx_ft8b_mrr73(void*),
+            *ctx_ft8b_mcqww(void*),*ctx_ft8b_mrrr(void*),*ctx_ft8b_m73(void*),*ctx_ft8b_mrr73(void*),*ctx_ft8b_mrr73r(void*),
             *ctx_pjt_mycall13(void*),*ctx_pjt_dxcall13(void*);
 
 static const signed char nappasses[QSO_STATES] = AP_PASSES;         /* AP passes for each QSO state... */
 static const signed char naptypes[QSO_STATES][AP_MAX_PASSES] = {
     {AP_CQ,AP_MYCALL,0,0}, {AP_MYCALL,AP_BOTH_CALLS,0,0}, {AP_MYCALL,AP_BOTH_CALLS,0,0},
-    {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73}, {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73}, {AP_BOTH_CALLS,AP_CQ,AP_MYCALL,0}};   /* ...and their types */
+    {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73,AP_RR73_REPORT}, {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73,AP_RR73_REPORT}, {AP_BOTH_CALLS,AP_CQ,AP_MYCALL,0}};   /* ...and their types */
 
 /* Hand the callsigns to the message unpacker. Called once before the threads start. */
 void ft8b_prepare(const ft8b_env *E) {
@@ -57,7 +58,8 @@ static int apply_ap(const ft8b_env *E, int n, float f1, const float *llra, float
     const int ncontest = E->ncontest, *apsym = E->apsym, *aph10 = E->aph10;
     const int *mcq=ctx_ft8b_mcq(E->ctx),*mcqru=ctx_ft8b_mcqru(E->ctx),*mcqfd=ctx_ft8b_mcqfd(E->ctx),*mcqtest=ctx_ft8b_mcqtest(E->ctx),
         *mcqww=ctx_ft8b_mcqww(E->ctx),*mrrr=ctx_ft8b_mrrr(E->ctx),*m73=ctx_ft8b_m73(E->ctx),*mrr73=ctx_ft8b_mrr73(E->ctx);
-    const int iap = E->lapcqonly ? AP_CQ : naptypes[E->nQSOProgress][n];
+    int iap = E->lapcqonly ? AP_CQ : naptypes[E->nQSOProgress][n];
+    if (iap == AP_RR73_REPORT) { iap = AP_RR73; mrr73 = ctx_ft8b_mrr73r(E->ctx); }
     *iaptype = iap;
     if (ncontest<=CONTEST_WW_DIGI && iap>=AP_BOTH_CALLS && fabsf(f1-E->nfqso)>E->napwid && fabsf(f1-E->nftx)>E->napwid) return 0;
     if (ncontest==CONTEST_FOX) return 0;
@@ -135,6 +137,43 @@ static int apply_ap(const ft8b_env *E, int n, float f1, const float *llra, float
     return 1;
 }
 
+/* Soft bits of the channel tracker, then the error correction. If that fails, what it has learnt about the bits
+ * helps the tracker to tell the tones apart, and it tries again. */
+static int track_and_decode(track_t *T, float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin) {
+    float known[NBIT_PAD], learnt[NBIT_PAD];
+    int nhard = decode174_91(llr, apmask, maxosd, cw, dmin, known);
+    for (int r = 1; r <= TRK_ROUNDS && nhard < 0; r++) {
+        for (int i = 0; i < LDPC_N; i++) {
+            float v = TRK_FEEDBACK*(known[i] - llr[i]);
+            learnt[i] = v > TRK_FEEDBACK_MAX ? TRK_FEEDBACK_MAX : v < -TRK_FEEDBACK_MAX ? -TRK_FEEDBACK_MAX : v;
+        }
+        ft8_kern->track(T, 0, TRK_MODELS, NULL, learnt, llr);
+        nhard = decode174_91(llr, apmask, r == TRK_ROUNDS ? maxosd : -1, cw, dmin, known);
+    }
+    return nhard;
+}
+
+/* Known bits mean known tones, which help the tracker like the sync symbols do. */
+static void use_known_bits(const demod_t *D, track_t *T, const signed char *apmask, float *llr) {
+    float known[NBIT_PAD], out[NBIT_PAD], most = 0.0f;
+    for (int i = 0; i < NBIT_PAD; i++) known[i] = i >= LDPC_N || !apmask[i] ? 0.0f : llr[i] > 0.0f ? TRK_KNOWN : -TRK_KNOWN;
+    ft8_kern->track_prepare(D, NULL, T);
+    ft8_kern->track(T, 0, TRK_MODELS, NULL, known, out);
+    for (int i = 0; i < LDPC_N; i++) if (fabsf(out[i]) > most) most = fabsf(out[i]);
+    for (int i = 0; i < LDPC_N; i++) llr[i] = !apmask[i] ? out[i] : llr[i] > 0.0f ? most*AP_LLR_GAIN : -most*AP_LLR_GAIN;
+}
+
+/* Is this message a much better explanation of the recording than a random one? The error correction finds some codeword
+ * near any soft bits if it searches long enough. Among 2^77 messages one is by chance better than the average by a
+ * factor of 2^77, so a real one has to be better than that; by less if some bits were known (apmask). */
+static int believable(const demod_t *D, const int *itone, const signed char *apmask, track_t *T) {
+    int unknown = 0;
+    for (int i = 0; i < MSGBITS; i++) unknown += !apmask[i];
+    ft8_kern->track_prepare(D, itone, T);
+    float message = ft8_kern->track(T, 0, TRK_MODELS, itone, NULL, NULL), any = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, NULL);
+    return message - any - (float)LN2*(float)unknown >= -TRK_CHECK_SLACK - TRK_CHECK_SHARE*any;
+}
+
 void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     const ft8_state *S = E->S;
     const float fs2 = (float)FT8_FS/NDOWN, dt2 = 1.0f/fs2;
@@ -161,16 +200,33 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     ft8_kern->demod(re, im, ibest, &D);
     if (D.nsync <= NSYNC_REJECT) { R->tried = TRY_SYNC_FAIL; return; }
 
-    int nap = 0;
+    int nap = 0, first = 0;
+    /* With the tracker: LLRs from 1 symbol, which are enough for strong signals, then its own (number TRK_LLR). The rest finds few more,
+     * so depth 2 leaves it out. */
+    static const signed char order[NLLR+1] = {0, TRK_LLR, 1, 2, 3};
+    const int nllr = !E->track ? NLLR : E->ndeep >= DEPTH_DEEP ? NLLR+1 : 2;
     if (E->nzhsym >= STAGE_FULL && (E->lapon || E->ncontest == CONTEST_HOUND)) { nap = E->lapcqonly ? 1 : nappasses[E->nQSOProgress]; R->tried = 0; }
-    int maxosd = E->ndeep == DEPTH_FAST ? -1 : E->ndeep == DEPTH_NORMAL ? 0 : OSD_TRIES_DEEP;
+    float tracked[NBIT_PAD]; ALIGNED_LOCAL(track_t, T, E->track ? 1 : 0);
+    if (E->track) {                                            /* is there a signal at all? */
+        int none = ft8_kern->track_quick(&D) < TRK_QUICK;
+        if (!none) { ft8_kern->track_prepare(&D, NULL, T); none = ft8_kern->track(T, TRK_FAST, TRK_FAST+1, NULL, NULL, NULL) < TRK_FIRST; }
+        if (!none) none = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked) < TRK_ALL;
+        if (none && !(nap && fabsf(f1 - (float)E->nfqso) <= QSO_NEAR)) { R->tried = TRY_SYNC_FAIL; return; }
+        if (none) {                                            /* near the QSO, known bits may still help */
+            ft8_kern->track_prepare(&D, NULL, T); ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked); first = nllr;
+        }
+    }
+    int maxosd = E->ndeep == DEPTH_FAST ? -1 : E->track ? (E->ndeep >= DEPTH_DEEP ? OSD_MAX_TRIES : TRK_OSD_TRIES) : E->ndeep == DEPTH_NORMAL ? 0 : OSD_TRIES_DEEP;
     signed char apmask[LDPC_N], cw[LDPC_N]; float llrz[NBIT_PAD];
-    for (int ipass = 0; ipass < NLLR + nap; ipass++) {            /* LLRs from 1, 2, 3 symbols; ratio form; AP */
-        const float *llr = D.llr[ipass & (NLLR-1)];
+    for (int ipass = first; ipass < nllr + nap; ipass++) {            /* LLRs from 1, 2, 3 symbols; ratio form; AP */
+        const int set = ipass >= nllr ? -1 : E->track ? order[ipass] : ipass;
+        const float *llr = set >= 0 && set < NLLR ? D.llr[set] : llrz;
         R->iaptype = 0;
-        if (ipass < NLLR) memset(apmask, 0, sizeof apmask);
-        else { if (!apply_ap(E, ipass - NLLR, f1, D.llr[0], llrz, apmask, &R->iaptype)) continue; llr = llrz; }
-        R->nharderrors = decode174_91(llr, apmask, maxosd, cw, &R->dmin);
+        if (ipass < nllr) memset(apmask, 0, sizeof apmask);
+        else if (!apply_ap(E, ipass - nllr, f1, E->track ? tracked : D.llr[0], llrz, apmask, &R->iaptype)) continue;
+        else if (E->track) use_known_bits(&D, T, apmask, llrz);
+        if (set == TRK_LLR) { memcpy(llrz, tracked, sizeof llrz); R->nharderrors = track_and_decode(T, llrz, apmask, maxosd, cw, &R->dmin); }
+        else R->nharderrors = decode174_91(llr, apmask, maxosd, cw, &R->dmin, NULL);
         if (R->nharderrors < 0 || R->nharderrors > MAX_HARD_ERRORS) continue;
         int ones = 0; for (int i = 0; i < LDPC_N; i++) ones += cw[i];
         if (!ones) continue;
@@ -179,6 +235,10 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) continue;
         if (!unpack77_check(R->c77, E->ctx)) continue;
         get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
+        if (E->track && R->nharderrors > TRK_CHECK_ERRORS && !believable(&D, R->itone, apmask, T)) {
+            ft8_kern->track_prepare(&D, NULL, T);              /* as it was */
+            continue;
+        }
         float xsig = 0.0f, xnoi = 0.0f;
         for (int k = 0; k < NSYMBOLS; k++) { xsig += D.s2[k][R->itone[k]]; xnoi += D.s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
         float arg = E->nagain ? xsig/xnoi - 1.0f : xsig/xbase/SNR_NOISE_SCALE - 1.0f;

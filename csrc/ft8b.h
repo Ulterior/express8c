@@ -5,7 +5,7 @@
 #include "state.h"
 typedef struct {                       /* what all candidates of a pass share */
     const ft8_state *S; void *ctx;
-    int nQSOProgress, nfqso, nftx, ndeep, nzhsym, lapon, lapcqonly, napwid, nagain, ncontest;
+    int nQSOProgress, nfqso, nftx, ndeep, nzhsym, lapon, lapcqonly, napwid, nagain, ncontest, track;
     const char *mycall12, *hiscall12; const int *apsym, *aph10;
 } ft8b_env;
 typedef struct {

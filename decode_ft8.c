@@ -126,6 +126,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
 
     decodes = outputArray; // assign thread local variable to get output
 
+    const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
     int iterations[ROUND_STAGES + SECOND_ROUND_STAGES + 1];   // ends with a 0
     memset(iterations, 0x0, sizeof(iterations));
 
@@ -137,7 +138,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         iterations[0] = STAGE_EARLY;
         iterations[1] = STAGE_MIDDLE;
         iterations[2] = STAGE_FULL;
-        if (params->refine_fix) { // second round
+        if (params->refine_fix || (extra_deep && params->ndepth >= DEPTH_DEEP)) { // second round
             iterations[3] = STAGE_MIDDLE;
             iterations[4] = STAGE_FULL;
         }
@@ -165,7 +166,8 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         napwid,
         mycall,
         hiscall,
-        i >= ROUND_STAGES);
+        i >= ROUND_STAGES,
+        extra_deep);
 
     }
     decodes = NULL; // clear thread local variable

@@ -6,6 +6,10 @@
 #include <stdint.h>
 #include "../ft8_constants.h"
 
+/* How the gain of the channel changes from one symbol to the next. ahead: probability of a turn by lo ... hi phases,
+ * number h at h + TRK_PHASES/2; behind: the same seen backwards. */
+typedef struct { int levels, lo, hi; float stay, odds, ahead[TRK_PHASES], behind[TRK_PHASES]; } track_model;
+
 typedef struct {
     /* LDPC graph. An edge is (slot, check); chk_bit gives its bit, bit_edge the
      * three edges of a bit as slot*NCHK_PAD+check. Missing 7th slots point at
@@ -20,6 +24,9 @@ typedef struct {
      * tone and the block of tone sums its symbol. Symbols outside the recording are in row
      * NHSYM, which is 0. */
     int32_t sync_tone[SYNC_LAGS][NCOSTAS_ARRAYS][NCOSTAS], sync_sum[SYNC_LAGS][NCOSTAS_ARRAYS][NCOSTAS];
+    /* channel tracker: amplitudes, 1 and then the levels of fading; the first half of the phases; the models */
+    float trk_level[TRK_LEVELS+1], trk_cos[TRK_PHASES/2], trk_sin[TRK_PHASES/2];
+    track_model trk_model[TRK_MODELS];
     /* recombination of half-size complex FFTs into real-input spectra */
     float tw3840r[NH_SPEC+LANES], tw3840i[NH_SPEC+LANES];              /* e^{-2 pi i k/3840}       */
     float twAr[TW_COARSE], twAi[TW_COARSE], twBr[TW_FINE], twBi[TW_FINE];          /* e^{-2 pi i k/192000}: k = TW_FINE*a+b */

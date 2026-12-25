@@ -42,7 +42,8 @@ void ft8_decode_run(
     int napwid,
     char* mycall,      /* CALLLEN wide, padded with spaces */
     char* hiscall,     /* CALLLEN wide, padded with spaces */
-    int second_round); /* nzhsym 47 and 50 once more, see csrc/ft8_decode.c */
+    int second_round,  /* nzhsym 47 and 50 once more, see csrc/ft8_decode.c */
+    int track);        /* use the channel tracker, see csrc/track_impl.h */
 
 /* csrc/genft8.c — pack a message and produce its 79 channel symbols */
 void genft8(

@@ -47,20 +47,21 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
                     int nQSOProgress, int nfqso, int nftx, int nutc,
                     int nfa, int nfb, int nzhsym, int ndepth, float emedelay,
                     int ncontest, int nagain, int lft8apon, int lapcqonly,
-                    int napwid, char *mycall12, char *hiscall12, int second_round) {
+                    int napwid, char *mycall12, char *hiscall12, int second_round, int track) {
     (void)nutc;
     ft8_state *S = ctx_state(ctx);
-    S->refine_fix = second_round;
+    S->refine_fix = track ? !second_round : second_round;      /* with the tracker the first round has it right */
+    const int refine_early = track || ndepth > DEPTH_NORMAL;   /* refine the time of early decodes, too */
     float *dd = S->dd, *dd1 = S->dd1, *f1_save = ctx_fd_f1_save(ctx), *xdt_save = ctx_fd_xdt_save(ctx);
     int *itone_save = ctx_fd_itone_save(ctx), *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
     char *messages = ctx_fd_allmessages(ctx);
     if (ndepth == DEPTH_FAST && nzhsym < STAGE_FULL) { *ndec_early = 0; return; }
     if (second_round) {                                        /* would it do anything differently? */
         int differs = 0;                                       /* it does if a signal is refined: see below */
-        for (int i = 0; i < S->nearly; i++) differs |= ndepth > DEPTH_NORMAL || !early(xdt_save[i]);
+        for (int i = 0; i < S->nearly; i++) differs |= refine_early || !early(xdt_save[i]);
         if (ndepth == DEPTH_FAST || nagain || !differs) return;
         *ndec_early = S->nearly;
-        if (nzhsym == STAGE_MIDDLE && ndepth <= DEPTH_NORMAL) return;               /* no refinement at this stage: dd1 is still right */
+        if (nzhsym == STAGE_MIDDLE && !refine_early) return;               /* no refinement at this stage: dd1 is still right */
     }
 
     if (nzhsym == STAGE_EARLY || ndepth == DEPTH_FAST || nagain) load(dd, iwave, 0);
@@ -70,12 +71,12 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
 
     if (nzhsym == STAGE_MIDDLE) {                                        /* take the early decodes out of fresh audio */
         /* the first nclean are out already, unless stage 41 refined nothing but we should */
-        int first = ndepth > DEPTH_NORMAL ? 0 : S->nclean;
-        if (ndepth > DEPTH_NORMAL) load(dd, iwave, 0);
+        int first = refine_early ? 0 : S->nclean;
+        if (refine_early) load(dd, iwave, 0);
         else if (S->diverged) memcpy(dd, dd1, sizeof(float)*NMAX);
         for (int i = 0; i < ndecodes; i++) {
             subtracted[i] = early(xdt_save[i]);
-            if (subtracted[i] && i >= first) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], ndepth > DEPTH_NORMAL);
+            if (subtracted[i] && i >= first) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], refine_early);
         }
         memcpy(dd1, dd, sizeof(float)*NMAX);
         return;
@@ -94,9 +95,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
 
     int apsym[NDATA], aph10[HASH10_BITS];
     ft8apset(mycall12, hiscall12, &ncontest, apsym, aph10, ctx, CALLLEN, CALLLEN);
-    ft8b_env E = {S, ctx, nQSOProgress, nfqso, nftx, 0, nzhsym, lft8apon, lapcqonly, napwid, nagain, ncontest, mycall12, hiscall12, apsym, aph10};
+    ft8b_env E = {S, ctx, nQSOProgress, nfqso, nftx, 0, nzhsym, lft8apon, lapcqonly, napwid, nagain, ncontest, track, mycall12, hiscall12, apsym, aph10};
     ft8b_prepare(&E);
-    const float syncmin = nzhsym == STAGE_EARLY ? SYNCMIN_EARLY : ndepth <= DEPTH_NORMAL ? SYNCMIN_NORMAL : SYNCMIN_DEEP;
+    const float syncmin = track ? SYNCMIN_TRACK : nzhsym == STAGE_EARLY ? SYNCMIN_EARLY : ndepth <= DEPTH_NORMAL ? SYNCMIN_NORMAL : SYNCMIN_DEEP;
     const int npass = ndepth == DEPTH_FAST ? PASSES_FAST : PASSES_FULL;
     ft8b_result *R = malloc(sizeof *R * MAXCAND);
     float sbase[NH_SPEC], cand[CAND_FIELDS*MAXCAND]; int todo[MAXCAND];

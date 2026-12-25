@@ -1,9 +1,86 @@
 # Optimizations
 
-How the decoder was made faster, and how it was checked that no signals are lost.
+How the decoder was made faster, how it was checked that no signals are lost, and how it
+can find more.
 The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
+
+## Extra deep decoding
+
+The option `--extra-deep` decodes weaker signals. Without it nothing changes: the output is the
+same for the 54 recordings at depth 1, 2 and 3, and with `--refine-fix`.
+
+### The channel tracker (`csrc/track_impl.h`)
+
+To tell the 8 tones of a symbol apart it helps to know the phase of the signal. The normal
+decoder does not know it. It adds up tones over 2 or 3 symbols, within which the phase hardly
+changes, and compares the sums. But the phase of an FT8 signal is continuous over all 79
+symbols, and 21 of them are sync symbols with known tones.
+
+- The path multiplies the signal by a gain: one of 3 amplitudes and 16 phases, which wander from
+  symbol to symbol. The forward-backward algorithm gives the probability of each tone of each
+  symbol, given all the other symbols.
+- How fast the gain wanders is not known. So 16 models are run: steady with 11 frequency
+  offsets, slow fading with 3, fast fading, and one in which the phase says next to nothing.
+  Their results are averaged, each with the probability that it explains the recording.
+- The same probability, against noise alone, tells if there is a signal at all. That rejects most
+  false candidates early, so the threshold of the sync search can be lower (1.3).
+- If the error correction fails, what it has learnt about the bits after 6 rounds goes back into
+  the tracker as known probabilities of the tones, twice at most. Later rounds would be as good,
+  but they are chaotic: rounding would change the messages.
+- A symbol with more than 2.2 times the usual noise was hit by a pulse, and counts less.
+- A message with more than 24 corrected bits is dropped if it explains the recording much worse
+  than a random message is expected to.
+- The timing refinement before a subtraction measures the right part of the spectrum (see
+  "corrected time refinement" below), at depth 2 as well. At depth 3 a second round uses the old
+  measurement, and adds what the first did not find.
+
+### Results
+
+Synthetic signals at depth 2, on new frames not used for tuning:
+
+| | Now | `--extra-deep` | Gain |
+|---|---|---|---|
+| Plain noise | 46.5% | 66.6% | +1.2 dB |
+| Slow fading | 73.3% | 81.0% | +1.1 dB |
+| Fast fading | 72.7% | 78.6% | +0.8 dB |
+| Drift up to ±2 Hz | 58.9% | 69.3% | +0.8 dB |
+| Noise pulses | 69.8% | 79.1% | +1.3 dB |
+| Next to a strong signal | 65.2% | 79.2% | – |
+| Busy band | 69.1% | 75.3% | – |
+
+"Now" is the decoder without the option. The percentages are the signals decoded, and the gain is
+how much weaker a signal can be. Slow fading is 0.2 Hz and fast fading 1 Hz; a strong signal is 10
+to 70 Hz away; a busy band has 15 to 39 signals.
+
+- Signal by signal, over these and 140 very crowded recordings with 40 signals each: of 37,244
+  signals 4,085 were gained and 36 lost.
+- False decodes in these 2,550 recordings: 3 without and 9 with the option at depth 2, 9 and 13 at
+  depth 3. In 6,000 recordings of noise: none.
+- The 54 recordings: 403 to 444 messages at depth 2 and 415 to 448 at depth 3, none lost. Of the
+  41 new ones at depth 2, 31 have a callsign that is also decoded in another recording.
+- Time per recording with 4 threads: 20 to 49 ms at depth 2, 40 to 87 ms at depth 3.
+- 1, 3 and 4 threads, with and without AVX2, Linux and Windows: the same output for all 54
+  recordings.
+
+### Tried and left out
+
+Gains at depth 2 without the tracker, in noise and with 0.5 Hz fading:
+
+- What WSJT-X 3.0.2 does, together: 0.19 and 0.35 dB. That is a squared metric after the first
+  pass (0.05 and 0.20), a fifth set of soft bits, the strongest of the others (0.08 and 0.11), more
+  OSD attempts (0.09 and 0.06), and a wider time search (nothing).
+- Adding up all tone patterns instead of taking the best: 0.02 and 0.34 dB.
+- An exact model of a fading gain in the tracker: much slower, not better.
+- Fitting all decoded signals once more to what is left after subtraction: slightly worse.
+
+## Two smaller changes
+
+- A-priori decoding tries both ways to send `RR73`: as a locator, and as a report, as WSJT-X does
+  from version 3.3 on.
+- OSD: if there are not enough independent bits among the most reliable ones, which happens in 0.2%
+  of the attempts, the distance of a codeword with one or two flipped bits is now right.
 
 ## New curve fit for the noise baseline
 

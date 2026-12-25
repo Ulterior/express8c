@@ -255,7 +255,7 @@ KIN void KN(normalize)(float *b) {                             /* b[0..N): scale
 }
 KFN void KN(demod)(const float *re, const float *im, int i0, demod_t *d) {
     static const int icos7[NCOSTAS] = COSTAS_ARRAY, gray[NTONES] = GRAY_MAP;
-    float xr[NSYMBOLS][NTONES], xi[NSYMBOLS][NTONES];                                 /* tone amplitudes, Gray order */
+    float (*xr)[NTONES] = d->xr, (*xi)[NTONES] = d->xi;
     d->nsync = 0;
     for (int pass = 0; pass < 2; pass++) {                      /* sync symbols first: most candidates end there */
         for (int k = 0; k < NSYMBOLS; k++) {
@@ -351,7 +351,7 @@ KIN v8f KN(atanh2)(v8f x) {                                    /* 2 platanh(x): 
     y = y + y;
     return (v8f)((v8i)y | ((v8i)x & sgn));
 }
-KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw) {
+KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt) {
     enum { NE = NSLOT*NCHK_PAD };
     const ft8_tables *T = &ft8_tab;
     ALIGNED_LOCAL(float, llr, NBIT_PAD); ALIGNED_LOCAL(float, z, NBIT_PAD); ALIGNED_LOCAL(float, zsum, NBIT_PAD);
@@ -367,6 +367,7 @@ KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsav
             ST8(z + i, LD8(llr + i) + KN(look8)(tov, e0 + i) + KN(look8)(tov, e1 + i) + KN(look8)(tov, e2 + i));
         if (any_ap) for (int i = 0; i < LDPC_N; i++) if (ap[i]) z[i] = llr[i];
         for (int i = 0; i < NBIT_PAD; i += LANES) ST8(zsum + i, LD8(zsum + i) + LD8(z + i));
+        if (learnt && iter == BP_LEARNT) memcpy(learnt, z, sizeof(float)*NBIT_PAD);
         if (iter > 0 && iter <= nsave) memcpy(zsave[iter-1], zsum, sizeof(float)*NBIT_PAD);
         for (int t = 0; t < NSLOT; t++) for (int m = 0; m < NCHK_PAD; m += LANES) ST8(ve + t*NCHK_PAD + m, KN(look8)(z, T->chk_bit[t] + m));
         int ncheck = 0;
@@ -514,13 +515,13 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         uint64_t ea[CODE_WORDS] = {e0[0]^g[a], e0[1]^g[NR+a], e0[2]^g[2*NR+a]}, xa = PAR(ea) & m40;
         if (KN(pc)(xa) + 1 <= OSD_THETA) {
             uint64_t e[CODE_WORDS] = {0, ea[1] & mpar1, ea[2]};
-            float dd = KN(wdist)(e, w, w[a], d);
+            float dd = regular ? KN(wdist)(e, w, w[a], d) : KN(wdist)(ea, w, 0.0f, d);
             if (dd < d) { d = dd; memcpy(best, ea, sizeof best); }
         }
         for (int b = a-1; b >= 0; b--) if (KN(pc)(xa ^ p40[b]) + 2 <= OSD_THETA) {
             uint64_t f[CODE_WORDS] = {ea[0]^g[b], ea[1]^g[NR+b], ea[2]^g[2*NR+b]}, e[CODE_WORDS] = {0, f[1] & mpar1, f[2]};
             float lead = w[a] + ((f[b>>CODE_WORD_SHIFT] >> (b&CODE_WORD_MASK)) & 1 ? w[b] : 0.0f*w[b]);
-            float dd = KN(wdist)(e, w, lead, d);
+            float dd = regular ? KN(wdist)(e, w, lead, d) : KN(wdist)(f, w, 0.0f, d);
             if (dd < d) { d = dd; memcpy(best, f, sizeof best); }
         }
     }
@@ -661,9 +662,12 @@ KFN void KN(sub_apply)(const float *x, float *y, const float *cr, const float *c
     }
 }
 
+#include "track_impl.h"
+
 static const ft8_kernels KN(kernels) = {
     KN(real_power), KN(real_band), KN(band_change), KN(sync_bins), KN(sync_power), KN(demod),
-    KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply)
+    KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply),
+    KN(track_quick), KN(track_prepare), KN(track)
 };
 
 #undef VL

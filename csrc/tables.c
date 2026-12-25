@@ -92,4 +92,27 @@ static void subtraction(void) {
     }
 }
 
-void ft8_tables_init(const signed char *osd_gen) { ldpc(osd_gen); demod(); subtraction(); }
+static void one_model(track_model *M, int levels, double wander, double stay, int offset, int offsets) {
+    double p[TRK_PHASES], sum = 0.0;
+    M->levels = levels; M->stay = (float)stay; M->odds = (float)-log(offsets);
+    for (int h = -TRK_PHASES/2; h < TRK_PHASES/2; h++) {
+        double s = 0.0;
+        for (int turn = -1; turn <= 1; turn++) { double x = (TWO_PI*((double)h/TRK_PHASES + turn) - offset*(double)TRK_OFFSET)/wander; s += exp(-0.5*x*x); }
+        p[h + TRK_PHASES/2] = s; sum += s;
+    }
+    double kept = 0.0; M->lo = TRK_PHASES; M->hi = -TRK_PHASES;
+    for (int h = 1-TRK_PHASES/2; h < TRK_PHASES/2; h++) if (p[h + TRK_PHASES/2] >= TRK_TAP_MIN*sum) { kept += p[h + TRK_PHASES/2]; if (h < M->lo) M->lo = h; M->hi = h; }
+    for (int h = M->lo; h <= M->hi; h++) M->ahead[TRK_PHASES/2 + h] = M->behind[TRK_PHASES/2 - h] = (float)(p[h + TRK_PHASES/2]/kept);
+}
+static void tracker(void) {
+    ft8_tables *T = &ft8_tab;
+    T->trk_level[0] = 1.0f;                                    /* fading: equally likely amplitudes, Rayleigh distribution, mean square 1 */
+    for (int l = 0; l < TRK_LEVELS; l++) T->trk_level[l+1] = (float)sqrt(-log(1.0 - (l + 0.5)/TRK_LEVELS));
+    for (int q = 0; q < TRK_PHASES/2; q++) { T->trk_cos[q] = (float)cos(TWO_PI*q/TRK_PHASES); T->trk_sin[q] = (float)sin(TWO_PI*q/TRK_PHASES); }
+    one_model(&T->trk_model[TRK_FAST], TRK_LEVELS, TRK_FAST_STEP, TRK_FAST_STAY, 0, 1);
+    for (int i = 0; i <= 2*TRK_SLOW_OFFSETS; i++) one_model(&T->trk_model[TRK_SLOW+i], TRK_LEVELS, TRK_SLOW_STEP, TRK_SLOW_STAY, i - TRK_SLOW_OFFSETS, 2*TRK_SLOW_OFFSETS+1);
+    one_model(&T->trk_model[TRK_LOOSE], TRK_LEVELS, TRK_LOOSE_STEP, TRK_LOOSE_STAY, 0, 1);
+    for (int i = 0; i <= 2*TRK_STEADY_OFFSETS; i++) one_model(&T->trk_model[TRK_STEADY+i], 1, TRK_STEADY_STEP, 1.0, i - TRK_STEADY_OFFSETS, 2*TRK_STEADY_OFFSETS+1);
+}
+
+void ft8_tables_init(const signed char *osd_gen) { ldpc(osd_gen); demod(); subtraction(); tracker(); }

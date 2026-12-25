@@ -25,7 +25,7 @@ typedef struct decode_context {
     ft8_state   *state;          /* the same; the encoder never needs it */
 
     /* ft8b helper */
-    int mcq[AP_CALL_BITS],mcqru[AP_CALL_BITS],mcqfd[AP_CALL_BITS],mcqtest[AP_CALL_BITS],mcqww[AP_CALL_BITS], mrrr[AP_END_BITS],m73[AP_END_BITS],mrr73[AP_END_BITS];
+    int mcq[AP_CALL_BITS],mcqru[AP_CALL_BITS],mcqfd[AP_CALL_BITS],mcqtest[AP_CALL_BITS],mcqww[AP_CALL_BITS], mrrr[AP_END_BITS],m73[AP_END_BITS],mrr73[AP_END_BITS],mrr73r[AP_END_BITS];
 
     /* ft8_decode helper */
     int   itone_save[NSYMBOLS*MAXDECODES];
@@ -58,6 +58,7 @@ ACC(ctx_ft8b_mcqww,          c->mcqww)
 ACC(ctx_ft8b_mrrr,           c->mrrr)
 ACC(ctx_ft8b_m73,            c->m73)
 ACC(ctx_ft8b_mrr73,          c->mrr73)
+ACC(ctx_ft8b_mrr73r,         c->mrr73r)
 ACC(ctx_pjt_mycall13,        c->mycall13)
 ACC(ctx_pjt_dxcall13,        c->dxcall13)
 ACC(ctx_fd_itone_save,       c->itone_save)
@@ -188,10 +189,11 @@ static void init_ft8b_helper(decode_context *c){
     static const int mcqww[AP_CALL_BITS]  ={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,0,1,1,1,1,0};
     static const int mrrr[AP_END_BITS]   ={0,1,1,1,1,1,1,0,1,0,0,1,0,0,1,0,0,0,1};
     static const int m73[AP_END_BITS]    ={0,1,1,1,1,1,1,0,1,0,0,1,0,1,0,0,0,0,1};
-    static const int mrr73[AP_END_BITS]  ={0,1,1,1,1,1,1,0,0,1,1,1,0,1,0,1,0,0,1};
+    static const int mrr73[AP_END_BITS]  ={0,1,1,1,1,1,1,0,0,1,1,1,0,1,0,1,0,0,1};   /* as the locator RR73 */
+    static const int mrr73r[AP_END_BITS] ={0,1,1,1,1,1,1,0,1,0,0,1,0,0,1,1,0,0,1};   /* as a report */
     /* as signs: bit 0 -> -1, bit 1 -> +1 */
     for(int i=0;i<AP_CALL_BITS;i++){ c->mcq[i]=2*mcq[i]-1; c->mcqru[i]=2*mcqru[i]-1; c->mcqfd[i]=2*mcqfd[i]-1; c->mcqtest[i]=2*mcqtest[i]-1; c->mcqww[i]=2*mcqww[i]-1; }
-    for(int i=0;i<AP_END_BITS;i++){ c->mrrr[i]=2*mrrr[i]-1; c->m73[i]=2*m73[i]-1; c->mrr73[i]=2*mrr73[i]-1; }
+    for(int i=0;i<AP_END_BITS;i++){ c->mrrr[i]=2*mrrr[i]-1; c->m73[i]=2*m73[i]-1; c->mrr73[i]=2*mrr73[i]-1; c->mrr73r[i]=2*mrr73r[i]-1; }
 }
 
 static void init_ft8_decode_helper(decode_context *c){
