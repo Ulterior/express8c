@@ -5,6 +5,11 @@ is a C port of the WSJT-X FT8 decoder. It runs on Linux and Windows and needs on
 FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
 it was made fast.
 
+![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
+
+This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
+[Spectrogram](#spectrogram).
+
 | Program | Does |
 |---|---|
 | `express8c_decode_c` | decodes a WAV file |

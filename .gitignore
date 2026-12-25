@@ -5,3 +5,4 @@ express8c_encode
 *.exe
 *.o
 *.png
+!docs/spectrogram.png
