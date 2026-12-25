@@ -182,7 +182,7 @@ void optionList_show_usage(optionList const * const list, int argc, char * argv[
                 break;
             }
 
-            char shortform[5];
+            char shortform[OPTION_SHORT_LEN+1];
             memset(shortform, 0x0, sizeof(shortform));
             if (0x0 != iter->identifier) {
                 shortform[0] = '-';
@@ -197,18 +197,18 @@ void optionList_show_usage(optionList const * const list, int argc, char * argv[
             memset(buf, 0x0, sizeof(buf));
             switch(iter->kind) {
                 case OPTION_BOOL:
-                    strcpy(buf, "false");
+                    strcpy(buf, VALUE_OFF);
                 break;
                 case OPTION_UNSIGNED_LONG:
-                    example = " N";
+                    example = VALUE_NUMBER;
                     snprintf(buf, sizeof(buf)-1, "%lu", iter->default_value.v_ulong);
                    break;
                 case OPTION_DOUBLE:
-                    example = " F";
+                    example = VALUE_REAL;
                     snprintf(buf, sizeof(buf)-1, "%f", iter->default_value.v_double);
                     break;
                 case OPTION_STR:
-                    example = " STRING";
+                    example = VALUE_TEXT;
                     if (NULL != iter->default_value.v_str) {
                         strncpy(buf, iter->default_value.v_str, sizeof(buf) - 1);
                     }

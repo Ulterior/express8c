@@ -42,13 +42,13 @@ void chkcall(char *w, char *bc, int *cok, size_t w_len, size_t bc_len) {
         if (!eq) goto L100;
     }
     int i1 = 0;
-    if (isdig(bc[1])) i1 = 2;
-    if (isdig(bc[2])) i1 = 3;
+    if (isdig(bc[CALL_AREA_MIN-1])) i1 = CALL_AREA_MIN;
+    if (isdig(bc[CALL_AREA_MAX-1])) i1 = CALL_AREA_MAX;
     if (i1 == 0) goto L100;
     if (i1 == nbc) goto L100;
     { int n = 0;
       for (int i = i1+1; i <= nbc; i++) { char cc = bc[i-1]; if (cc < 'A' || cc > 'Z') goto L100; n++; }
-      if (n >= 1 && n <= 3) goto L200;
+      if (n >= 1 && n <= CALL_SUFFIX_MAX) goto L200;
     }
 L100: *cok = 0;
 L200: return;

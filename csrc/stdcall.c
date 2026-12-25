@@ -23,6 +23,6 @@ void stdcall(char *callsign, int *std, size_t len){
     int nslet=0;
     for(i=iarea+1;i<=n;i++) if(is_letter(callsign[i-1])) nslet++;
     int s=1;
-    if(iarea<2 || iarea>3 || nplet==0 || npdig>=iarea-1 || nslet>3) s=0;
+    if(iarea<CALL_AREA_MIN || iarea>CALL_AREA_MAX || nplet==0 || npdig>=iarea-1 || nslet>CALL_SUFFIX_MAX) s=0;
     *std=s;
 }

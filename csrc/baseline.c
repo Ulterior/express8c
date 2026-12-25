@@ -13,7 +13,7 @@ void baseline(float *s0, int *nfap, int *nfbp, float *sbase0) {
     double df = (double)FT8_FS / NFFT_SPEC;      /* = FT8_DF = 3.125 Hz */
     int ia = nint_d(nfa / df); if (ia < 1) ia = 1;   /* at least 1 */
     int ib = nint_d(nfb / df);
-    for (int i = ia; i <= ib; i++) s[i] = 10.0f * log10f(s[i]);  /* to dB */
+    for (int i = ia; i <= ib; i++) s[i] = DB_PER_BEL * log10f(s[i]);  /* to dB */
     int nlen = (ib - ia + 1) / nseg;
     int i0 = (ib - ia + 1) / 2;
     int k = 0;

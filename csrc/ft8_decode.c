@@ -31,7 +31,7 @@ typedef void (*cbt)(void*,float*,int*,float*,float*,char*,int*,float*,size_t);
 
 typedef struct { const ft8b_env *E; const float *cand, *sbase; ft8b_result *R; const int *todo; } pass_t;
 static float baseline_at(const float *sbase, float f) {
-    return powf(10.0f, 0.1f*(sbase[(int)floorf(f/FT8_DF + 0.5f) - 1] - BASE_REF_DB));
+    return powf(DB_PER_BEL, BEL_PER_DB*(sbase[(int)floorf(f/FT8_DF + 0.5f) - 1] - BASE_REF_DB));
 }
 static void candidate_task(void *arg, int t) {
     pass_t *P = arg; int c = P->todo[t]; const float *q = P->cand + CAND_FIELDS*c;
@@ -104,7 +104,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     int n2 = 0;
     for (int ipass = 1; ipass <= npass; ipass++) {
         if (ipass == 2) n2 = found;                            /* pass 2 needs a decode so far, pass 3 one from pass 2 */
-        if ((ipass == 2 && found == 0) || (ipass == 3 && found == n2)) break;
+        if ((ipass == 2 && found == 0) || (ipass == PASSES_FULL && found == n2)) break;
         E.ndeep = ipass == 1 && ndepth == DEPTH_DEEP ? DEPTH_NORMAL : ndepth;
         int ncand = sync8(S, &ifa, &ifb, syncmin, nfqso, MAXCAND, nzhsym, cand, sbase), ntodo = 0;
         for (int c = 0; c < ncand; c++) {

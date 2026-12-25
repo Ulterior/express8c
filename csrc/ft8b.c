@@ -16,7 +16,7 @@ extern void *ctx_ft8b_mcq(void*),*ctx_ft8b_mcqru(void*),*ctx_ft8b_mcqfd(void*),*
             *ctx_ft8b_mcqww(void*),*ctx_ft8b_mrrr(void*),*ctx_ft8b_m73(void*),*ctx_ft8b_mrr73(void*),
             *ctx_pjt_mycall13(void*),*ctx_pjt_dxcall13(void*);
 
-static const signed char nappasses[QSO_STATES] = {2,2,2,4,4,3};         /* AP passes for each QSO state... */
+static const signed char nappasses[QSO_STATES] = AP_PASSES;         /* AP passes for each QSO state... */
 static const signed char naptypes[QSO_STATES][AP_MAX_PASSES] = {
     {AP_CQ,AP_MYCALL,0,0}, {AP_MYCALL,AP_BOTH_CALLS,0,0}, {AP_MYCALL,AP_BOTH_CALLS,0,0},
     {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73}, {AP_BOTH_CALLS,AP_RRR,AP_73,AP_RR73}, {AP_BOTH_CALLS,AP_CQ,AP_MYCALL,0}};   /* ...and their types */
@@ -182,7 +182,7 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         float xsig = 0.0f, xnoi = 0.0f;
         for (int k = 0; k < NSYMBOLS; k++) { xsig += D.s2[k][R->itone[k]]; xnoi += D.s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
         float arg = E->nagain ? xsig/xnoi - 1.0f : xsig/xbase/SNR_NOISE_SCALE - 1.0f;
-        R->xsnr = 10.0f*log10f(arg > SNR_RATIO_MIN ? arg : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
+        R->xsnr = DB_PER_BEL*log10f(arg > SNR_RATIO_MIN ? arg : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
         R->tried = 0;
         if (D.nsync <= NSYNC_WEAK && R->xsnr < SNR_MIN) return;         /* too weak to be believed */
         if (R->xsnr < SNR_MIN) R->xsnr = SNR_MIN;

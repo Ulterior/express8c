@@ -203,13 +203,9 @@ KFN float KN(sync_power)(const float *re, const float *im, int i0, int f) {
 /* bins 0..7 of a 32-point DFT: with n = a+4b, an 8-point FFT over b (4 values of
  * a side by side), then a twiddled sum over a */
 KIN void KN(dft32)(const float *re, const float *im, float *xr, float *xi) {
-    static const float tc[8][4] __attribute__((aligned(16))) = {
-        {1,1,1,1}, {1,.98078528f,.92387953f,.83146961f}, {1,.92387953f,.70710678f,.38268343f}, {1,.83146961f,.38268343f,-.19509032f},
-        {1,.70710678f,0,-.70710678f}, {1,.55557023f,-.38268343f,-.98078528f}, {1,.38268343f,-.70710678f,-.92387953f}, {1,.19509032f,-.92387953f,-.55557023f}};
-    static const float ts[8][4] __attribute__((aligned(16))) = {
-        {0,0,0,0}, {0,-.19509032f,-.38268343f,-.55557023f}, {0,-.38268343f,-.70710678f,-.92387953f}, {0,-.55557023f,-.92387953f,-.98078528f},
-        {0,-.70710678f,-1,-.70710678f}, {0,-.83146961f,-.92387953f,-.19509032f}, {0,-.92387953f,-.70710678f,.38268343f}, {0,-.98078528f,-.38268343f,.83146961f}};
-    const v4f c = {.70710678f,.70710678f,.70710678f,.70710678f};
+    static const float tc[NTONES][4] __attribute__((aligned(16))) = DFT32_COS;
+    static const float ts[NTONES][4] __attribute__((aligned(16))) = DFT32_SIN;
+    const v4f c = {HALF_SQRT2, HALF_SQRT2, HALF_SQRT2, HALF_SQRT2};
     v4f r[8], q[8], yr[8], yi[8];
     for (int b = 0; b < 8; b++) { r[b] = LD4(re + 4*b); q[b] = LD4(im + 4*b); }
     v4f s0r=r[0]+r[4], s0i=q[0]+q[4], d0r=r[0]-r[4], d0i=q[0]-q[4], s1r=r[1]+r[5], s1i=q[1]+q[5], d1r=r[1]-r[5], d1i=q[1]-q[5];
@@ -333,25 +329,25 @@ KIN v8f KN(look8)(const float *t, const int32_t *i) {
 
 /* ==== belief propagation =================================================== */
 KIN v8f KN(tanh8)(v8f x) {                                     /* rational fit, error < 1e-6 */
-    const v8f lim = SET8(7.90531110763549805f);
+    const v8f lim = SET8(TANH_LIMIT);
     x = SEL8(GT8(x, lim), lim, x); x = SEL8(GT8(-lim, x), -lim, x);
     v8f y = x*x;
-    v8f p = SET8(-2.76076847742355e-16f)*y + SET8(2.00018790482477e-13f);
-    p = p*y + SET8(-8.60467152213735e-11f); p = p*y + SET8(5.12229709037114e-08f); p = p*y + SET8(1.48572235717979e-05f);
-    p = p*y + SET8(6.37261928875436e-04f); p = (p*y + SET8(4.89352455891786e-03f))*x;
-    v8f q = SET8(1.19825839466702e-06f)*y + SET8(1.18534705686654e-04f);
-    q = q*y + SET8(2.26843463243900e-03f); q = q*y + SET8(4.89352518554385e-03f);
+    v8f p = SET8(TANH_P13)*y + SET8(TANH_P11);
+    p = p*y + SET8(TANH_P9); p = p*y + SET8(TANH_P7); p = p*y + SET8(TANH_P5);
+    p = p*y + SET8(TANH_P3); p = (p*y + SET8(TANH_P1))*x;
+    v8f q = SET8(TANH_Q6)*y + SET8(TANH_Q4);
+    q = q*y + SET8(TANH_Q2); q = q*y + SET8(TANH_Q0);
     return p/q;
 }
 KIN v8f KN(atanh2)(v8f x) {                                    /* 2 platanh(x): the piecewise-linear atanh of WSJT-X */
-    const v8i sgn = SET8I((int)0x80000000);
+    const v8i sgn = SET8I((int)FLOAT_SIGN_BIT);
     v8f z = (v8f)((v8i)x & ~sgn);
-    v8f off = SET8(0.0f), den = SET8(0.83f);
-    v8i g = GT8(z, SET8(0.664f));  off = SEL8(g, SET8(0.4064f), off); den = SEL8(g, SET8(0.322f), den);
-    g = GT8(z, SET8(0.9217f));     off = SEL8(g, SET8(0.8378f), off); den = SEL8(g, SET8(0.0524f), den);
-    g = GT8(z, SET8(0.9951f));     off = SEL8(g, SET8(0.9914f), off); den = SEL8(g, SET8(0.0012f), den);
+    v8f off = SET8(0.0f), den = SET8(ATANH_SLOPE_1);
+    v8i g = GT8(z, SET8(ATANH_LIMIT_1)); off = SEL8(g, SET8(ATANH_OFFSET_2), off); den = SEL8(g, SET8(ATANH_SLOPE_2), den);
+    g = GT8(z, SET8(ATANH_LIMIT_2));     off = SEL8(g, SET8(ATANH_OFFSET_3), off); den = SEL8(g, SET8(ATANH_SLOPE_3), den);
+    g = GT8(z, SET8(ATANH_LIMIT_3));     off = SEL8(g, SET8(ATANH_OFFSET_4), off); den = SEL8(g, SET8(ATANH_SLOPE_4), den);
     v8f y = (z - off)/den;
-    y = SEL8(GT8(z, SET8(0.9998f)), SET8(7.0f), y);
+    y = SEL8(GT8(z, SET8(ATANH_LIMIT_4)), SET8(ATANH_MAX), y);
     y = y + y;
     return (v8f)((v8i)y | ((v8i)x & sgn));
 }
@@ -419,10 +415,10 @@ KIN int KN(pc)(uint64_t x) {
 #if KAVX
     return __builtin_popcountll(x);
 #else
-    x = x - ((x >> 1) & 0x5555555555555555ULL);
-    x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
-    x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
-    return (int)((x * 0x0101010101010101ULL) >> 56);
+    x = x - ((x >> 1) & BITS_ALTERNATE);
+    x = (x & BITS_PAIRS) + ((x >> 2) & BITS_PAIRS);
+    x = (x + (x >> 4)) & BITS_NIBBLES;
+    return (int)((x * BITS_BYTES) >> (CODE_WORD_BITS-BYTE_BITS));
 #endif
 }
 /* start + sum of w[i] over the set bits in ascending order; gives up once it
@@ -430,15 +426,15 @@ KIN int KN(pc)(uint64_t x) {
 KIN float KN(wdist)(const uint64_t *e, const float *w, float lead, float lim) {
     float s = 0.0f;
     for (int c = 0; c < CODE_WORDS; c++) for (uint64_t x = e[c]; x; x &= x - 1) {
-        s = s + w[64*c + __builtin_ctzll(x)];
+        s = s + w[CODE_WORD_BITS*c + __builtin_ctzll(x)];
         if (lead + s >= lim) return lim;
     }
     return lead + s;
 }
 KIN void KN(transpose64)(uint64_t *a) {                        /* bit j of a[i] <-> bit i of a[j] */
-    uint64_t m = 0x00000000FFFFFFFFULL;
-    for (int j = 32; j; j >>= 1, m ^= m << j)
-        for (int k = 0; k < 64; k = (k + j + 1) & ~j) {
+    uint64_t m = BITS_LOW_HALF;
+    for (int j = CODE_WORD_BITS/2; j; j >>= 1, m ^= m << j)
+        for (int k = 0; k < CODE_WORD_BITS; k = (k + j + 1) & ~j) {
             uint64_t t = ((a[k] >> j) ^ a[k + j]) & m;
             a[k] ^= t << j; a[k + j] ^= t;
         }
@@ -457,28 +453,28 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     rank_floats(absllr, LDPC_N, order);
     /* generator with its columns in decreasing reliability, packed by rows */
     for (int c = 0; c < CODE_WORDS; c++) {
-        uint64_t lo[64], hi[64];
-        for (int b = 0; b < 64; b++) {
-            int i = 64*c + b;
+        uint64_t lo[CODE_WORD_BITS], hi[CODE_WORD_BITS];
+        for (int b = 0; b < CODE_WORD_BITS; b++) {
+            int i = CODE_WORD_BITS*c + b;
             if (i < LDPC_N) { idx[i] = order[LDPC_N-1-i] - 1; lo[b] = T->gcol[idx[i]][0]; hi[b] = T->gcol[idx[i]][1]; }
             else lo[b] = hi[b] = 0;
         }
         KN(transpose64)(lo); KN(transpose64)(hi);
-        for (int r = 0; r < 64; r++) g[c*NR + r] = lo[r];
-        for (int r = 64; r < LDPC_K; r++) g[c*NR + r] = hi[r-64];
+        for (int r = 0; r < CODE_WORD_BITS; r++) g[c*NR + r] = lo[r];
+        for (int r = CODE_WORD_BITS; r < LDPC_K; r++) g[c*NR + r] = hi[r-CODE_WORD_BITS];
         g[c*NR + LDPC_K] = 0;
     }
     /* reduce to systematic form; a row's pivot is searched up to OSD_PIVOT_EXTRA columns
      * past the information bits */
     for (int id = 0; id < LDPC_K; id++) {
         uint64_t p[CODE_WORDS] = {g[id], g[NR+id], g[2*NR+id]};
-        int col = -1, wd = id >> 6; uint64_t x = p[wd] >> (id & 63);
+        int col = -1, wd = id >> CODE_WORD_SHIFT; uint64_t x = p[wd] >> (id & CODE_WORD_MASK);
         if (x) col = id + __builtin_ctzll(x);
-        else if (wd == 0 && p[1]) col = 64 + __builtin_ctzll(p[1]);
+        else if (wd == 0 && p[1]) col = CODE_WORD_BITS + __builtin_ctzll(p[1]);
         if (col < 0 || col > LDPC_K + OSD_PIVOT_EXTRA - 1) { regular = 0; continue; }
-        uint64_t *gw = g + wd*NR; int sh = id & 63;
+        uint64_t *gw = g + wd*NR; int sh = id & CODE_WORD_MASK;
         if (col != id) {                                       /* swap the two columns */
-            uint64_t *gc = g + (col >> 6)*NR; int sc = col & 63;
+            uint64_t *gc = g + (col >> CODE_WORD_SHIFT)*NR; int sc = col & CODE_WORD_MASK;
             for (int r = 0; r < NR; r += 4) {
                 v4u u = *(v4uu *)(gw + r), v = *(v4uu *)(gc + r), dif = ((u >> sh) ^ (v >> sc)) & (v4u){1,1,1,1};
                 if (gw == gc) *(v4uu *)(gw + r) = u ^ (dif << sh) ^ (dif << sc);
@@ -496,19 +492,19 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     }
     for (int i = 0; i < LDPC_N; i++) {
         w[i] = absllr[idx[i]];
-        if (llr[idx[i]] >= 0.0f) h[i>>6] |= 1ULL << (i & 63);
-        if (ap[idx[i]]) apm[i>>6] |= 1ULL << (i & 63);
+        if (llr[idx[i]] >= 0.0f) h[i>>CODE_WORD_SHIFT] |= 1ULL << (i & CODE_WORD_MASK);
+        if (ap[idx[i]]) apm[i>>CODE_WORD_SHIFT] |= 1ULL << (i & CODE_WORD_MASK);
     }
-    #define ISAP(r) ((apm[(r)>>6] >> ((r)&63)) & 1)
-    #define PAR(e)  (((e)[1] >> (LDPC_K-64)) | ((e)[2] << (128-LDPC_K)))              /* parity bits, first one lowest */
+    #define ISAP(r) ((apm[(r)>>CODE_WORD_SHIFT] >> ((r)&CODE_WORD_MASK)) & 1)
+    #define PAR(e)  (((e)[1] >> (LDPC_K-CODE_WORD_BITS)) | ((e)[2] << (2*CODE_WORD_BITS-LDPC_K)))   /* parity bits, first one lowest */
     /* order 0: e0 = discrepancy between the re-encoded word and the hard decisions */
     uint64_t e0[CODE_WORDS] = {h[0], h[1], h[2]}, best[CODE_WORDS];
-    for (int r = 0; r < LDPC_K; r++) if ((h[r>>6] >> (r&63)) & 1) for (int c = 0; c < CODE_WORDS; c++) e0[c] ^= g[c*NR + r];
+    for (int r = 0; r < LDPC_K; r++) if ((h[r>>CODE_WORD_SHIFT] >> (r&CODE_WORD_MASK)) & 1) for (int c = 0; c < CODE_WORDS; c++) e0[c] ^= g[c*NR + r];
     memcpy(best, e0, sizeof best);
     float d = 0.0f;
-    for (int c = 0; c < CODE_WORDS; c++) for (uint64_t x = e0[c]; x; x &= x - 1) d = d + w[64*c + __builtin_ctzll(x)];
+    for (int c = 0; c < CODE_WORDS; c++) for (uint64_t x = e0[c]; x; x &= x - 1) d = d + w[CODE_WORD_BITS*c + __builtin_ctzll(x)];
 
-    const uint64_t m40 = (1ULL << OSD_NT) - 1, mpar1 = ~0ULL << (LDPC_K-64);
+    const uint64_t m40 = (1ULL << OSD_NT) - 1, mpar1 = ~0ULL << (LDPC_K-CODE_WORD_BITS);
     uint64_t p40[NR];
     for (int r = 0; r < LDPC_K; r++) { uint64_t e[CODE_WORDS] = {0, g[NR+r], g[2*NR+r]}; p40[r] = (PAR(e) & m40) | (ISAP(r) ? ~m40 : 0); }
     /* one and two flipped bits (known AP bits are never flipped: their p40 has
@@ -523,7 +519,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         }
         for (int b = a-1; b >= 0; b--) if (KN(pc)(xa ^ p40[b]) + 2 <= OSD_THETA) {
             uint64_t f[CODE_WORDS] = {ea[0]^g[b], ea[1]^g[NR+b], ea[2]^g[2*NR+b]}, e[CODE_WORDS] = {0, f[1] & mpar1, f[2]};
-            float lead = w[a] + ((f[b>>6] >> (b&63)) & 1 ? w[b] : 0.0f*w[b]);
+            float lead = w[a] + ((f[b>>CODE_WORD_SHIFT] >> (b&CODE_WORD_MASK)) & 1 ? w[b] : 0.0f*w[b]);
             float dd = KN(wdist)(e, w, lead, d);
             if (dd < d) { d = dd; memcpy(best, f, sizeof best); }
         }
@@ -538,7 +534,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     float wt[PARITY_BYTES][BYTE_VALUES];
     for (int t = 0; t < PARITY_BYTES; t++) {
         wt[t][0] = 0.0f;
-        for (int b = 0; b < 8; b++) { float v = LDPC_K + 8*t + b < LDPC_N ? w[LDPC_K + 8*t + b] : 0.0f;
+        for (int b = 0; b < BYTE_BITS; b++) { float v = LDPC_K + BYTE_BITS*t + b < LDPC_N ? w[LDPC_K + BYTE_BITS*t + b] : 0.0f;
             for (int k = 0; k < 1 << b; k++) wt[t][(1 << b) + k] = wt[t][k] + v; }
     }
     uint8_t row[LDPC_K]; uint16_t pat14[LDPC_K]; int nr = 0;             /* the bits that may be flipped */
@@ -557,10 +553,12 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
             int b = pb[q], c = pc_[q]; uint64_t e[CODE_WORDS];
             for (int k = 0; k < CODE_WORDS; k++) e[k] = ea[k] ^ g[k*NR + b] ^ g[k*NR + c];
             if (regular) {
-                uint64_t lo = PAR(e), hi = e[2] >> (LDPC_K - 64);
-                float q1 = wt[0][lo & 255] + wt[1][lo >> 8 & 255], q2 = wt[2][lo >> 16 & 255] + wt[3][lo >> 24 & 255];
-                float q3 = wt[4][lo >> 32 & 255] + wt[5][lo >> 40 & 255], q4 = wt[6][lo >> 48 & 255] + wt[7][lo >> 56];
-                float q5 = wt[8][hi & 255] + wt[9][hi >> 8 & 255] + wt[10][hi >> 16];
+                uint64_t lo = PAR(e), hi = e[2] >> (LDPC_K - CODE_WORD_BITS);
+                #define LOOK(t, x, k) wt[t][(x) >> (k)*BYTE_BITS & BYTE_MASK]
+                float q1 = LOOK(0, lo, 0) + LOOK(1, lo, 1), q2 = LOOK(2, lo, 2) + LOOK(3, lo, 3);
+                float q3 = LOOK(4, lo, 4) + LOOK(5, lo, 5), q4 = LOOK(6, lo, 6) + LOOK(7, lo, 7);
+                float q5 = LOOK(8, hi, 0) + LOOK(9, hi, 1) + LOOK(10, hi, 2);
+                #undef LOOK
                 float about = ((q1 + q2) + (q3 + q4)) + q5 + (w[a] + w[b] + w[c]);
                 if (about > d*OSD_ROUNDING) continue;
             }
@@ -570,7 +568,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     }
     int nh = 0; uint32_t crc = 0;
     for (int c = 0; c < CODE_WORDS; c++) nh += KN(pc)(best[c]);
-    for (int i = 0; i < LDPC_N; i++) cw[idx[i]] = (signed char)(((best[i>>6] ^ h[i>>6]) >> (i&63)) & 1);
+    for (int i = 0; i < LDPC_N; i++) cw[idx[i]] = (signed char)(((best[i>>CODE_WORD_SHIFT] ^ h[i>>CODE_WORD_SHIFT]) >> (i&CODE_WORD_MASK)) & 1);
     for (int i = 0; i < LDPC_K; i++) if (cw[i]) crc ^= T->crc_bit[i];
     *nhard = crc ? -nh : nh; *dmin = d;
     #undef ISAP
@@ -579,16 +577,16 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
 
 /* ==== signal subtraction =================================================== */
 KIN void KN(sincos8)(v8f x, v8f *s, v8f *c) {                  /* 0 <= x < 200 */
-    v8i n = __builtin_convertvector(x*SET8(0.636619772367581f) + SET8(0.5f), v8i);
+    v8i n = __builtin_convertvector(x*SET8(TWO_OVER_PI) + SET8(0.5f), v8i);
     v8f k = __builtin_convertvector(n, v8f);
-    x = ((x - k*SET8(1.5703125f)) - k*SET8(4.837512969970703e-4f)) - k*SET8(7.549789948768648e-8f);
+    x = ((x - k*SET8(HALF_PI_A)) - k*SET8(HALF_PI_B)) - k*SET8(HALF_PI_C);
     v8f y = x*x;
-    v8f sp = x + x*y*(SET8(-1.6666654611e-1f) + y*(SET8(8.3321608736e-3f) + y*SET8(-1.9515295891e-4f)));
-    v8f cp = SET8(1.0f) - y*SET8(0.5f) + y*y*(SET8(4.166664568298827e-2f) + y*(SET8(-1.388731625493765e-3f) + y*SET8(2.443315711809948e-5f)));
+    v8f sp = x + x*y*(SET8(SIN_X3) + y*(SET8(SIN_X5) + y*SET8(SIN_X7)));
+    v8f cp = SET8(1.0f) + y*SET8(COS_X2) + y*y*(SET8(COS_X4) + y*(SET8(COS_X6) + y*SET8(COS_X8)));
     v8i sw = -(n & 1);
     v8f sn = SEL8(sw, cp, sp), cs = SEL8(sw, sp, cp);
-    *s = (v8f)((v8i)sn ^ ((n & 2) << 30));
-    *c = (v8f)((v8i)cs ^ (((n + 1) & 2) << 30));
+    *s = (v8f)((v8i)sn ^ ((n & 2) << SIGN_SHIFT));
+    *c = (v8f)((v8i)cs ^ (((n + 1) & 2) << SIGN_SHIFT));
 }
 KFN void KN(tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, float *cr, float *ci) {
     const ft8_tables *T = &ft8_tab;

@@ -124,8 +124,8 @@ static const char *G_TAB[LDPC_M] = {   /* the parity rows of the generator */
 
 static int hexval(char ch){
     if(ch>='0'&&ch<='9') return ch-'0';
-    if(ch>='a'&&ch<='f') return 10+ch-'a';
-    if(ch>='A'&&ch<='F') return 10+ch-'A';
+    if(ch>='a'&&ch<='f') return DIGIT_BASE+ch-'a';
+    if(ch>='A'&&ch<='F') return DIGIT_BASE+ch-'A';
     return 0;
 }
 
@@ -135,10 +135,10 @@ static void init_gen_from_g(signed char *gen){
     for(int i=1;i<=LDPC_M;i++){
         for(int j=1;j<=GEN_DIGITS;j++){
             int istr=hexval(G_TAB[i-1][j-1]);
-            int ibmax=(j==GEN_DIGITS)?GEN_LAST_BITS:4;
+            int ibmax=(j==GEN_DIGITS)?GEN_LAST_BITS:HEX_BITS;
             for(int jj=1;jj<=ibmax;jj++){
-                int icol=(j-1)*4+jj;
-                if( (istr>>(4-jj)) & 1 ) gen[(i-1)+(icol-1)*LDPC_M]=1;
+                int icol=(j-1)*HEX_BITS+jj;
+                if( (istr>>(HEX_BITS-jj)) & 1 ) gen[(i-1)+(icol-1)*LDPC_M]=1;
             }
         }
     }
@@ -157,7 +157,7 @@ static int nint_pos(float v){ return v>=0.0f ? (int)floorf(v+0.5f) : (int)ceilf(
 void *ctx_genwave_ctab(void *p){
     decode_context *c=p;
     if(!c->genwave_ctab){
-        float twopi=8.0f*atanf(1.0f), *t=ft8_alloc(sizeof(float)*2*NTAB);
+        float twopi=(float)TWO_PI, *t=ft8_alloc(sizeof(float)*2*NTAB);
         for(int i=0;i<NTAB;i++){ float phi=(float)i*twopi/(float)NTAB; t[2*i]=cosf(phi); t[2*i+1]=sinf(phi); }
         c->genwave_ctab=t;
     }

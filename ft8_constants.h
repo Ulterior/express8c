@@ -4,7 +4,8 @@
  *   1  FT8 protocol            5  text and callsigns
  *   2  audio and transforms    6  message fields
  *   3  decoder settings        7  command line, files and exit codes
- *   4  implementation limits   8  spectrogram
+ *   4  implementation limits   8  spectrogram and PNG
+ *                              9  mathematics
  *
  * These are #defines, so that they can be used as array bounds and in either
  * integer or floating-point arithmetic. Changing a value in groups 1, 2, 5 or 6
@@ -56,9 +57,6 @@
 
 /* ==== 2  audio and transforms ============================================== */
 
-#define TWO_PI  6.283185307179586476925
-#define ONE_OVER_TWO_PI 0.15915494309189533577
-
 #define FT8_FS      12000       /* samples per second                          */
 #define NMAX       180000       /* samples of a slot: 15 s                     */
 #define NSPS         1920       /* samples per symbol: FT8_FS/FT8_BAUD         */
@@ -84,6 +82,10 @@
 #define NBASE       ((NMAX-NFFT_SPEC)/(NFFT_SPEC/2)+1)      /* for the baseline: 92 */
 #define SPEC_SCALE    (1.0f/90000.0f)
 #define WINDOW_SCALE  300.0f
+#define NUTTALL_A0   0.3635819f /* the window of the baseline spectra          */
+#define NUTTALL_A1  -0.4891775f
+#define NUTTALL_A2   0.1365995f
+#define NUTTALL_A3  -0.0106411f
 
 /* spectrum of the whole recording: 16 s, 1/16 Hz per bin */
 #define DS_NFFT1   192000
@@ -208,12 +210,18 @@
 #define OSD_TAU          14     /* parity bits hashed to find triples          */
 #define OSD_ROUNDING 1.0001f
 #define CODE_WORDS        3     /* 64-bit words of a codeword                  */
+#define CODE_WORD_BITS   64
+#define CODE_WORD_SHIFT   6     /* bit i is in word i >> CODE_WORD_SHIFT ...   */
+#define CODE_WORD_MASK   (CODE_WORD_BITS-1)     /*   ... at i & CODE_WORD_MASK */
 #define PARITY_BYTES     11     /* bytes of its parity bits                    */
+#define BYTE_BITS         8
 #define BYTE_VALUES     256
+#define BYTE_MASK      0xff
 
 /* a-priori decoding: QSO state and the types of known message */
 #define QSO_STATES        6
 #define AP_MAX_PASSES     4
+#define AP_PASSES {2,2,2,4,4,3} /* passes for each QSO state                   */
 #define AP_CQ             1     /* CQ ??? ???                                  */
 #define AP_MYCALL         2     /* MyCall ??? ???                              */
 #define AP_BOTH_CALLS     3     /* MyCall DxCall ???                           */
@@ -291,6 +299,8 @@
 #define MIN_CALL_LEN      3
 #define HASH_BASE        38     /* characters in HASH_CHARS                    */
 #define HASH_MULTIPLIER 47055833459ULL
+#define HASH_PRODUCT_BITS 64    /* the hash is the upper bits of the product   */
+#define HASHED_MIN_LEN    5     /* a callsign of 3 characters in < >           */
 #define HASH_FILE_HEADER "# express8c hashtable v1\n"
 #define HASH_FILE_COMMENT '#'
 #define HASH_FILE_FIELDS  3     /* hash size, hash, callsign                   */
@@ -310,6 +320,8 @@
 #define FREE_TEXT_BYTES  9     /* 71 bits: 7 in the first byte, then 8 in each */
 #define FREE_TEXT_FIRST_BITS 7
 #define HEX_CHARS       "0123456789ABCDEF"
+#define HEX_BASE        16
+#define HEX_BITS         4
 
 /* words with a meaning */
 #define WORD_CQ         "CQ"
@@ -375,11 +387,19 @@
 #define LETTERS_2  (LETTER_BASE*LETTER_BASE)            /* place values in a callsign */
 #define LETTERS_3  (LETTER_BASE*LETTER_BASE*LETTER_BASE)
 #define CALL58_BITS      58     /* a whole callsign                            */
+#define CALL_AREA_MIN     2     /* place of the digit of a standard callsign: 2nd ... */
+#define CALL_AREA_MAX     3     /*   ... or 3rd character                      */
+#define CALL_SUFFIX_MAX   3     /* letters after it                            */
+#define CQ_NUM_DIGITS     3     /* CQ 000 to CQ 999                            */
+#define CQ_ABC_LEN        4     /* CQ A to CQ ZZZZ                             */
+#define CQ_SHIFT_WORDS   12     /* words moved when CQ and its modifier become one */
 
 /* grid locators */
 #define GRID_FIELDS      18     /* A to R                                      */
 #define GRID_SUBSQUARES  24     /* A to X                                      */
 #define GRID_SUBSQ_OPT   25     /*   ... or none                               */
+#define GRID_FIELD_LAST 'R'
+#define GRID_SUBSQUARE_LAST 'X'
 #define GRID_DIGITS_2  (DIGIT_BASE*DIGIT_BASE)          /* place values in a locator */
 #define GRID_LETTER_1  (GRID_FIELDS*GRID_DIGITS_2)
 #define SUBSQUARES_2   (GRID_SUBSQUARES*GRID_SUBSQUARES)
@@ -402,6 +422,20 @@
 #define REPORT_WRAP_MIN (-50)
 #define REPORT_WRAP_MAX (-31)
 
+/* words of each kind of message */
+#define DXP_WORDS         5
+#define FD_WORDS_MIN      4
+#define FD_WORDS_MAX      5     /* with R                                      */
+#define WSPR_WORDS        2
+#define WSPR_WORDS_GRID   3
+#define STD_WORDS_MIN     2
+#define STD_WORDS_MAX     4     /* with R                                      */
+#define RTTY_WORDS_MIN    4
+#define RTTY_WORDS_MAX    6     /* with TU; and R                              */
+#define NONSTD_WORDS_MIN  2
+#define NONSTD_WORDS_MAX  3
+#define VHF_WORDS_MIN     4
+#define VHF_WORDS_MAX     5     /* with R                                      */
 /* DXpedition */
 #define DXP_REPORT_BITS   5     /* (dB + 30)/2                                 */
 #define DXP_REPORT_OFFSET 30
@@ -412,17 +446,35 @@
 #define FD_TX_BITS        4
 #define FD_TX_PER_TYPE   16
 #define FD_TX_MAX        32
+#define FD_ENTRY_LEN      3     /* two digits and the class                    */
+#define FD_SECTION_MIN    2     /* characters of the shortest section          */
 #define FD_CLASS_BITS     3
 #define FD_SECTION_BITS   7
+#define FD_SECTIONS_NAMES { \
+    "AB ", "AK ", "AL ", "AR ", "AZ ", "BC ", "CO ", "CT ", "DE ", "EB ", "EMA", "ENY", "EPA", "EWA", "GA ", \
+    "GH ", "IA ", "ID ", "IL ", "IN ", "KS ", "KY ", "LA ", "LAX", "NS ", "MB ", "MDC", "ME ", "MI ", "MN ", \
+    "MO ", "MS ", "MT ", "NC ", "ND ", "NE ", "NFL", "NH ", "NL ", "NLI", "NM ", "NNJ", "NNY", "TER", "NTX", \
+    "NV ", "OH ", "OK ", "ONE", "ONN", "ONS", "OR ", "ORG", "PAC", "PR ", "QC ", "RI ", "SB ", "SC ", "SCV", \
+    "SD ", "SDG", "SF ", "SFL", "SJV", "SK ", "SNJ", "STX", "SV ", "TN ", "UT ", "VA ", "VI ", "VT ", "WCF", \
+    "WI ", "WMA", "WNY", "WPA", "WTX", "WV ", "WWA", "WY ", "DX ", "PE ", "NB "}
 /* telemetry: 18 hexadecimal digits */
 #define TELEMETRY_DIGITS 18
 #define TELEMETRY_GROUP   6
+#define TELEMETRY_GROUPS  3
+#define TELEMETRY_NONE  (-99)   /* a group that is not a number                */
 #define TELEMETRY_BITS_1 23
 #define TELEMETRY_BITS   24
 /* WSPR-type messages */
 #define WSPR_DBM_BITS     5
 #define WSPR_DBM_MAX     60
 #define WSPR_DBM_SCALE  0.3
+#define WSPR_DBM_NUM   10.0     /* a step of the power is 10/3 dB              */
+#define WSPR_DBM_DEN    3.0
+#define WSPR_DBM_LEN      2     /* digits                                      */
+#define WSPR_AFFIX_LEN    3     /* characters of a prefix or suffix            */
+#define WSPR_CALL_MIN     5     /* length of a callsign with one ...           */
+#define WSPR_CALL_MAX    10
+#define WSPR_HASHED_MAX  12     /*   ... and of a hashed one                   */
 #define WSPR_PREFIX_BITS 16
 #define WSPR_PREFIXES 46656     /* 36^3; larger values are suffixes            */
 #define WSPR_FILL_BITS   21
@@ -442,11 +494,25 @@
 #define RTTY_REPORT_FIRST 2     /* the middle digit of the lowest              */
 #define RTTY_SERIAL_LEN   4
 #define RTTY_EXCH_BITS   13
+#define RTTY_STATES_NAMES { \
+    "AL ", "AK ", "AZ ", "AR ", "CA ", "CO ", "CT ", "DE ", "FL ", "GA ", "HI ", "ID ", "IL ", "IN ", "IA ", \
+    "KS ", "KY ", "LA ", "ME ", "MD ", "MA ", "MI ", "MN ", "MS ", "MO ", "MT ", "NE ", "NV ", "NH ", "NJ ", \
+    "NM ", "NY ", "NC ", "ND ", "OH ", "OK ", "OR ", "PA ", "RI ", "SC ", "SD ", "TN ", "TX ", "UT ", "VT ", \
+    "VA ", "WA ", "WV ", "WI ", "WY ", "NB ", "NS ", "QC ", "ON ", "MB ", "SK ", "AB ", "BC ", "NWT", "NF ", \
+    "LB ", "NU ", "YT ", "PEI", "DC ", "DR ", "FR ", "GD ", "GR ", "OV ", "ZH ", "ZL ", "X01", "X02", "X03", \
+    "X04", "X05", "X06", "X07", "X08", "X09", "X10", "X11", "X12", "X13", "X14", "X15", "X16", "X17", "X18", \
+    "X19", "X20", "X21", "X22", "X23", "X24", "X25", "X26", "X27", "X28", "X29", "X30", "X31", "X32", "X33", \
+    "X34", "X35", "X36", "X37", "X38", "X39", "X40", "X41", "X42", "X43", "X44", "X45", "X46", "X47", "X48", \
+    "X49", "X50", "X51", "X52", "X53", "X54", "X55", "X56", "X57", "X58", "X59", "X60", "X61", "X62", "X63", \
+    "X64", "X65", "X66", "X67", "X68", "X69", "X70", "X71", "X72", "X73", "X74", "X75", "X76", "X77", "X78", \
+    "X79", "X80", "X81", "X82", "X83", "X84", "X85", "X86", "X87", "X88", "X89", "X90", "X91", "X92", "X93", \
+    "X94", "X95", "X96", "X97", "X98", "X99"}
 /* nonstandard callsigns */
 #define NONSTD_RRR        1
 #define NONSTD_RR73       2
 #define NONSTD_73         3
 #define NONSTD_REPORT_BITS 2
+#define NONSTD_CQ_MIN     5     /* length of the shortest callsign after CQ    */
 /* EU VHF contest: a report of 52 to 59 and a serial number, 520001 to 594095 */
 #define VHF_EXCH_MIN 520001
 #define VHF_EXCH_MAX 594095
@@ -477,6 +543,7 @@
 #define EXT_WAV          ".wav"
 #define EXT_PNG          ".png"
 #define PATH_LEN         1024
+#define NS_TO_S          1e-9
 #define CSV_HEADER "filename, index, message, sync, SNR, dr, freq, nap, qual\n"
 #define CSV_ROW    "%s, %zu, %s, %.1f, %d, %.1f, %.1f, %d, %.2f\n"
 
@@ -493,6 +560,11 @@
 #define ARG_OUTPUT       "output-file-name"
 #define ARG_SOURCE       "source-file-name"
 #define ARG_MESSAGE      "message"
+#define VALUE_NUMBER     " N"   /* kinds of option value, as the help shows them */
+#define VALUE_REAL       " F"
+#define VALUE_TEXT       " STRING"
+#define VALUE_OFF        "false"
+#define OPTION_SHORT_LEN 4      /* "-x, "                                      */
 #define STD_STREAM       "-"    /* standard input or output                    */
 #define SAMPLE_RATE_LOW  FT8_FS
 #define SAMPLE_RATE_HIGH 48000
@@ -544,7 +616,7 @@
 #define SAMPLE_BYTES      2
 #define SAMPLE_MAX    32767
 
-/* ==== 8  spectrogram ======================================================= */
+/* ==== 8  spectrogram and PNG ======================================================= */
 
 /* settings in the environment, and their defaults */
 #define ENV_SPEC_FMIN     "FT8_SPEC_FMIN"
@@ -579,6 +651,7 @@
 #define SPEC_MEDIAN_DB    1.6f  /* median of noise, dB below the mean          */
 #define SPEC_SILENT      1e-6f  /* a row is silent below this share of the median */
 #define SPEC_MIN_ROWS     8
+#define SPEC_MIN_FFTS     4     /* recordings shorter than this are drawn whole */
 #define SPEC_QUANTILE    10     /* 1/10                                        */
 #define SPEC_TINY       1e-20f
 #define SPEC_MIN_SPAN    1e-6f  /* dB                                          */
@@ -594,6 +667,8 @@
 #define SPEC_LABEL_STEP  20
 #define SPEC_LABEL_GAP    4
 #define SPEC_LABEL_CHARS 40
+#define SPEC_LABEL_EDGE   3     /* a label is this much narrower than the picture */
+#define SPEC_NUMBER_LEN  12     /* room for a number                           */
 #define SPEC_DIM          3     /* the background of the sync curve is 1/3 as bright */
 #define SPEC_DASH         3
 #define GLYPH_W           6
@@ -615,6 +690,18 @@
 #define COL_BOX         253
 #define COL_SYNC        254
 #define COL_THRESHOLD   255
+#define GRADIENT { \
+    { 0.00f,   0,   0,  36 }, { 0.18f,   8,  16, 150 }, { 0.38f,  22,  36, 210 }, \
+    { 0.55f,  70, 110, 205 }, { 0.66f, 170, 185, 190 }, { 0.76f, 236, 232, 120 }, \
+    { 0.86f, 255, 224,  40 }, { 0.94f, 255, 150,  10 }, { 1.00f, 214,  26,  20 } }
+#define RGB_RULER       {  0,   0,   0}
+#define RGB_TICK        {190, 190, 190}
+#define RGB_TEXT        {255, 255, 255}
+#define RGB_TEXT_HOT    {255,  60,  60}
+#define RGB_TEXT_BACK   { 12,  12,  28}
+#define RGB_BOX         {255,   0, 255}
+#define RGB_SYNC        {255, 255, 255}
+#define RGB_THRESHOLD   {140, 140, 150}
 
 /* PNG files */
 #define PNG_SIGNATURE   {137,'P','N','G','\r','\n',26,'\n'}
@@ -625,7 +712,11 @@
 #define PNG_IEND        "IEND"
 #define PNG_TAG_LEN       4
 #define PNG_CHUNK_LEN     8     /* length, tag                                 */
+#define PNG_CRC_LEN       4
 #define PNG_IHDR_LEN     13
+#define PNG_IHDR_HEIGHT   4     /* byte offsets in it, after the width at 0    */
+#define PNG_IHDR_DEPTH    8
+#define PNG_IHDR_COLOR    9     /* the rest is 0: deflate, no filter, not interlaced */
 #define PNG_BIT_DEPTH     8
 #define PNG_COLOR_PALETTE 3
 #define CRC32_POLY    0xEDB88320u
@@ -637,5 +728,75 @@
 #define DEFLATE_MAX   65535     /* bytes in a stored block                     */
 #define DEFLATE_HEADER_LEN 5
 #define ADLER_LEN         4
+
+/* ==== 9  mathematics ======================================================= */
+
+#define PI              3.14159265358979323846
+#define TWO_PI          6.283185307179586476925
+#define ONE_OVER_TWO_PI 0.15915494309189533577
+#define HALF_SQRT2      0.70710678f     /* cos 45                              */
+#define DB_PER_BEL     10.0f            /* dB = 10 log10(ratio) ...            */
+#define BEL_PER_DB      0.1f            /*   ... and ratio = 10^(dB/10)        */
+#define PERCENT         0.01f
+
+/* tanh x = x (P1 + P3 x^2 + ... + P13 x^12)/(Q0 + Q2 x^2 + Q4 x^4 + Q6 x^6) for
+ * |x| <= TANH_LIMIT; beyond it tanh is 1 to float accuracy */
+#define TANH_LIMIT  7.90531110763549805f
+#define TANH_P1     4.89352455891786e-03f
+#define TANH_P3     6.37261928875436e-04f
+#define TANH_P5     1.48572235717979e-05f
+#define TANH_P7     5.12229709037114e-08f
+#define TANH_P9    -8.60467152213735e-11f
+#define TANH_P11    2.00018790482477e-13f
+#define TANH_P13   -2.76076847742355e-16f
+#define TANH_Q0     4.89352518554385e-03f
+#define TANH_Q2     2.26843463243900e-03f
+#define TANH_Q4     1.18534705686654e-04f
+#define TANH_Q6     1.19825839466702e-06f
+
+/* atanh in straight pieces, as in WSJT-X: (x - offset)/slope between the limits,
+ * and ATANH_MAX above the last one */
+#define ATANH_LIMIT_1  0.664f
+#define ATANH_LIMIT_2  0.9217f
+#define ATANH_LIMIT_3  0.9951f
+#define ATANH_LIMIT_4  0.9998f
+#define ATANH_OFFSET_2 0.4064f          /* the first piece starts at 0         */
+#define ATANH_OFFSET_3 0.8378f
+#define ATANH_OFFSET_4 0.9914f
+#define ATANH_SLOPE_1  0.83f
+#define ATANH_SLOPE_2  0.322f
+#define ATANH_SLOPE_3  0.0524f
+#define ATANH_SLOPE_4  0.0012f
+#define ATANH_MAX      7.0f
+
+/* sine and cosine: x less the nearest multiple of pi/2, which is subtracted in
+ * three parts, then a polynomial */
+#define TWO_OVER_PI 0.636619772367581f
+#define HALF_PI_A   1.5703125f
+#define HALF_PI_B   4.837512969970703e-4f
+#define HALF_PI_C   7.549789948768648e-8f
+#define SIN_X3     -1.6666654611e-1f
+#define SIN_X5      8.3321608736e-3f
+#define SIN_X7     -1.9515295891e-4f
+#define COS_X2     -0.5f
+#define COS_X4      4.166664568298827e-2f
+#define COS_X6     -1.388731625493765e-3f
+#define COS_X8      2.443315711809948e-5f
+#define SIGN_SHIFT 30                   /* from bit 1 to the sign bit of a float */
+
+/* cos and -sin of 2 pi a k/32: tones k = 0..7, a = 0..3 */
+#define DFT32_COS { \
+    {1,1,1,1}, {1,.98078528f,.92387953f,.83146961f}, {1,.92387953f,.70710678f,.38268343f}, {1,.83146961f,.38268343f,-.19509032f}, \
+    {1,.70710678f,0,-.70710678f}, {1,.55557023f,-.38268343f,-.98078528f}, {1,.38268343f,-.70710678f,-.92387953f}, {1,.19509032f,-.92387953f,-.55557023f}}
+#define DFT32_SIN { \
+    {0,0,0,0}, {0,-.19509032f,-.38268343f,-.55557023f}, {0,-.38268343f,-.70710678f,-.92387953f}, {0,-.55557023f,-.92387953f,-.98078528f}, \
+    {0,-.70710678f,-1,-.70710678f}, {0,-.83146961f,-.92387953f,-.19509032f}, {0,-.92387953f,-.70710678f,.38268343f}, {0,-.98078528f,-.38268343f,.83146961f}}
+
+/* counting the set bits of a word: alternate bits, pairs, nibbles and bytes */
+#define BITS_ALTERNATE 0x5555555555555555ULL
+#define BITS_PAIRS     0x3333333333333333ULL
+#define BITS_NIBBLES   0x0F0F0F0F0F0F0F0FULL
+#define BITS_BYTES     0x0101010101010101ULL
+#define BITS_LOW_HALF  0x00000000FFFFFFFFULL    /* start of a 64x64 bit transposition */
 
 #endif

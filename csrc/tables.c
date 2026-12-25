@@ -26,7 +26,7 @@ static void ldpc(const signed char *osd_gen) {
     }
     for (int j = 0; j < LDPC_N; j++) {                              /* osd_gen(i,j), column-major */
         T->gcol[j][0] = T->gcol[j][1] = 0;
-        for (int i = 0; i < LDPC_K; i++) if (osd_gen[i + j*LDPC_K]) T->gcol[j][i>>6] |= 1ULL << (i & 63);
+        for (int i = 0; i < LDPC_K; i++) if (osd_gen[i + j*LDPC_K]) T->gcol[j][i>>CODE_WORD_SHIFT] |= 1ULL << (i & CODE_WORD_MASK);
     }
     /* the CRC is linear over GF(2): the check of a word is the XOR of the
      * checks of its set bits */
@@ -53,7 +53,7 @@ static void demod(void) {
     int n = NFFT_SPEC; nuttal_window(T->window, &n);
     float s = 0.0f; for (int t = 0; t < n; t++) s += T->window[t];
     for (int t = 0; t < n; t++) T->window[t] = T->window[t]/s*(float)NSPS*2.0f/WINDOW_SCALE;
-    float pi = 4.0f*atanf(1.0f);
+    float pi = (float)PI;
     for (int i = 0; i <= TAPER_BINS; i++) T->taper[i] = 0.5f*(1.0f + cosf((float)i*pi/(float)TAPER_BINS));
 }
 
@@ -78,7 +78,7 @@ static void subtraction(void) {
      * the part of it that hangs over the ends of the frame */
     static double w[NFILT/2 + 2];                              /* w[j+1] = window at j >= -1 */
     double sumw = 0.0;
-    for (int j = -NFILT/2; j <= NFILT/2; j++) { double c = cos(TWO_PI/2*j/NFILT); sumw += c*c; if (j >= -1) w[j+1] = c*c; }
+    for (int j = -NFILT/2; j <= NFILT/2; j++) { double c = cos(PI*j/NFILT); sumw += c*c; if (j >= -1) w[j+1] = c*c; }
     T->filt_sum = sumw;
     for (int e = 0; e < 2; e++) for (int q = 0; q <= SUBROT/2; q++) {
         int p = q*SUBD - e;                                    /* e=1: counted from the last sample */

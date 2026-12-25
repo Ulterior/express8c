@@ -143,7 +143,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         }
     }
 
-    for (int i = 0; iterations[i] != 0x0; i++) {
+    for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
 
         ft8_decode_run(&mycallback,

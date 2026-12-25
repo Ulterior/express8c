@@ -24,12 +24,12 @@
  * throttling, not that the work failed to divide. */
 static double wall_now(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + 1e-9 * t.tv_nsec;
+    return t.tv_sec + NS_TO_S * t.tv_nsec;
 }
 static double cpu_now(void) {
     struct timespec t;
     if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0) return 0.0;
-    return t.tv_sec + 1e-9 * t.tv_nsec;
+    return t.tv_sec + NS_TO_S * t.tv_nsec;
 }
 
 /* Minimal 16-bit PCM mono WAV reader -> int16 buffer. Returns #samples, or -1. */

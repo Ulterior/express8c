@@ -52,23 +52,23 @@ extern void destroy_decode_context(void **in);
 
 /* ------------------------------------------------------------------ PNG ---- */
 
-static uint32_t crc_tab[256];
+static uint32_t crc_tab[BYTE_VALUES];
 static int crc_ready = 0;
 static void crc_init(void) {
-    for (uint32_t n = 0; n < 256; n++) {
+    for (uint32_t n = 0; n < BYTE_VALUES; n++) {
         uint32_t c = n;
-        for (int k = 0; k < 8; k++) c = (c & 1) ? CRC32_POLY ^ (c >> 1) : c >> 1;
+        for (int k = 0; k < BYTE_BITS; k++) c = (c & 1) ? CRC32_POLY ^ (c >> 1) : c >> 1;
         crc_tab[n] = c;
     }
     crc_ready = 1;
 }
 static uint32_t crc32_buf(const unsigned char *b, size_t n, uint32_t c) {
     if (!crc_ready) crc_init();
-    for (size_t i = 0; i < n; i++) c = crc_tab[(c ^ b[i]) & 0xff] ^ (c >> 8);
+    for (size_t i = 0; i < n; i++) c = crc_tab[(c ^ b[i]) & BYTE_MASK] ^ (c >> BYTE_BITS);
     return c;
 }
 static void be32(unsigned char *p, uint32_t v) {
-    p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
+    p[0] = v >> 3*BYTE_BITS; p[1] = v >> 2*BYTE_BITS; p[2] = v >> BYTE_BITS; p[3] = v;
 }
 static void put_chunk(FILE *f, const char *tag, const unsigned char *data, size_t len) {
     unsigned char hdr[PNG_CHUNK_LEN];
@@ -78,8 +78,8 @@ static void put_chunk(FILE *f, const char *tag, const unsigned char *data, size_
     if (len) fwrite(data, 1, len, f);
     uint32_t c = crc32_buf((const unsigned char *)tag, PNG_TAG_LEN, CRC32_START);
     if (len) c = crc32_buf(data, len, c);
-    unsigned char cb[4]; be32(cb, c ^ CRC32_START);
-    fwrite(cb, 1, 4, f);
+    unsigned char cb[PNG_CRC_LEN]; be32(cb, c ^ CRC32_START);
+    fwrite(cb, 1, PNG_CRC_LEN, f);
 }
 
 /* zlib stream of DEFLATE stored blocks over `raw` */
@@ -95,16 +95,16 @@ static unsigned char *zlib_stored(const unsigned char *raw, size_t n, size_t *ou
         size_t len = n - off; if (len > DEFLATE_MAX) len = DEFLATE_MAX;
         int final = (off + len >= n);
         z[o++] = (unsigned char)(final ? 1 : 0);     /* BFINAL, BTYPE=00 (stored) */
-        z[o++] = (unsigned char)(len & 0xff);
-        z[o++] = (unsigned char)(len >> 8);
-        z[o++] = (unsigned char)(~len & 0xff);
-        z[o++] = (unsigned char)((~len >> 8) & 0xff);
+        z[o++] = (unsigned char)(len & BYTE_MASK);
+        z[o++] = (unsigned char)(len >> BYTE_BITS);
+        z[o++] = (unsigned char)(~len & BYTE_MASK);
+        z[o++] = (unsigned char)((~len >> BYTE_BITS) & BYTE_MASK);
         if (len) memcpy(z + o, raw + off, len);
         o += len; off += len;
     } while (off < n);
     uint32_t a = 1, b = 0;                            /* adler32 */
     for (size_t i = 0; i < n; i++) { a = (a + raw[i]) % ADLER_MOD; b = (b + a) % ADLER_MOD; }
-    be32(z + o, (b << 16) | a); o += ADLER_LEN;
+    be32(z + o, (b << 2*BYTE_BITS) | a); o += ADLER_LEN;
     *out_len = o;
     return z;
 }
@@ -117,9 +117,9 @@ static int write_png8(const char *path, const unsigned char *px, int width, int 
     static const unsigned char sig[PNG_SIGNATURE_LEN] = PNG_SIGNATURE;
     fwrite(sig, 1, PNG_SIGNATURE_LEN, f);
 
-    unsigned char ihdr[PNG_IHDR_LEN];
-    be32(ihdr, (uint32_t)width); be32(ihdr + 4, (uint32_t)height);
-    ihdr[8] = PNG_BIT_DEPTH; ihdr[9] = PNG_COLOR_PALETTE; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    unsigned char ihdr[PNG_IHDR_LEN] = {0};
+    be32(ihdr, (uint32_t)width); be32(ihdr + PNG_IHDR_HEIGHT, (uint32_t)height);
+    ihdr[PNG_IHDR_DEPTH] = PNG_BIT_DEPTH; ihdr[PNG_IHDR_COLOR] = PNG_COLOR_PALETTE;
     put_chunk(f, PNG_IHDR, ihdr, PNG_IHDR_LEN);
     put_chunk(f, PNG_PLTE, (const unsigned char *)pal, PALETTE_SIZE * RGB);
 
@@ -147,11 +147,9 @@ static void build_palette(unsigned char pal[PALETTE_SIZE][RGB]);
  * The gradient first, then the fixed colours (COL_*). */
 void spectrogram_palette(unsigned char pal[PALETTE_SIZE][RGB]) { build_palette(pal); }
 static void build_palette(unsigned char pal[PALETTE_SIZE][RGB]) {
-    static const struct { float t; int r, g, b; } cp[] = {
-        { 0.00f,   0,   0,  36 }, { 0.18f,   8,  16, 150 }, { 0.38f,  22,  36, 210 },
-        { 0.55f,  70, 110, 205 }, { 0.66f, 170, 185, 190 }, { 0.76f, 236, 232, 120 },
-        { 0.86f, 255, 224,  40 }, { 0.94f, 255, 150,  10 }, { 1.00f, 214,  26,  20 },
-    };
+    static const struct { float t; int r, g, b; } cp[] = GRADIENT;
+    static const unsigned char fixed[PALETTE_SIZE-GRADIENT_SIZE][RGB] = {     /* in the order of the COL_* */
+        RGB_RULER, RGB_TICK, RGB_TEXT, RGB_TEXT_HOT, RGB_TEXT_BACK, RGB_BOX, RGB_SYNC, RGB_THRESHOLD};
     const int NCP = (int)(sizeof cp / sizeof cp[0]);
     for (int i = 0; i < GRADIENT_SIZE; i++) {
         float t = i / (float)(GRADIENT_SIZE-1);
@@ -163,14 +161,7 @@ static void build_palette(unsigned char pal[PALETTE_SIZE][RGB]) {
         pal[i][1] = (unsigned char)(cp[k].g + u * (cp[k + 1].g - cp[k].g) + 0.5f);
         pal[i][2] = (unsigned char)(cp[k].b + u * (cp[k + 1].b - cp[k].b) + 0.5f);
     }
-    pal[COL_RULER][0]=0;   pal[COL_RULER][1]=0;   pal[COL_RULER][2]=0;    /* ruler background */
-    pal[COL_TICK][0]=190; pal[COL_TICK][1]=190; pal[COL_TICK][2]=190;  /* ruler ticks/text */
-    pal[COL_TEXT][0]=255; pal[COL_TEXT][1]=255; pal[COL_TEXT][2]=255;  /* decode marker     */
-    pal[COL_TEXT_HOT][0]=255; pal[COL_TEXT_HOT][1]=60;  pal[COL_TEXT_HOT][2]=60;   /* decode marker hot */
-    pal[COL_TEXT_BACK][0]=12;  pal[COL_TEXT_BACK][1]=12;  pal[COL_TEXT_BACK][2]=28;   /* label backdrop     */
-    pal[COL_BOX][0]=255; pal[COL_BOX][1]=0;   pal[COL_BOX][2]=255;  /* signal bounding box */
-    pal[COL_SYNC][0]=255; pal[COL_SYNC][1]=255; pal[COL_SYNC][2]=255;  /* sync curve          */
-    pal[COL_THRESHOLD][0]=140; pal[COL_THRESHOLD][1]=140; pal[COL_THRESHOLD][2]=150;  /* syncmin threshold   */
+    memcpy(pal[GRADIENT_SIZE], fixed, sizeof fixed);
 }
 
 /* 6x9 glyph cell -- cap height 9 px, i.e. about 10 pt at 96 dpi.
@@ -257,7 +248,7 @@ static void draw_char(unsigned char *px, int W, int H, int x, int y, char ch, un
             }
 }
 static void draw_int(unsigned char *px, int W, int H, int x, int y, int v, unsigned char c) {
-    char b[12]; int n = snprintf(b, sizeof b, "%d", v);
+    char b[SPEC_NUMBER_LEN]; int n = snprintf(b, sizeof b, "%d", v);
     for (int i = 0; i < n; i++) draw_char(px, W, H, x + i * GLYPH_ADV, y, b[i], c);
 }
 
@@ -282,7 +273,7 @@ static void draw_label_horizontal(unsigned char *px, int W, int H, int x, int y,
     if (x + wpx + 1 >= W) x = W - wpx - 2;                    /* keep it on canvas */
     if (x < 1) {
         x = 1;
-        if (wpx > W - 3) n = (W - 3) / GLYPH_ADV;             /* truncate, never overflow */
+        if (wpx > W - SPEC_LABEL_EDGE) n = (W - SPEC_LABEL_EDGE) / GLYPH_ADV;             /* truncate, never overflow */
     }
 
     for (int Y = y - 1; Y <= y + GLYPH_H; Y++)                /* backdrop */
@@ -339,7 +330,7 @@ int spectrogram_render(const int16_t *samples, int nsamples,
     int s0 = 0, s1 = nsamples - 1;
     while (s0 < nsamples && samples[s0] == 0) s0++;
     while (s1 > s0 && samples[s1] == 0) s1--;
-    if (s1 - s0 + 1 < NFFT_SPEC * 4) { s0 = 0; s1 = nsamples - 1; }   /* nothing usable */
+    if (s1 - s0 + 1 < NFFT_SPEC * SPEC_MIN_FFTS) { s0 = 0; s1 = nsamples - 1; }   /* nothing usable */
     else { s0 += NH_SPEC; s1 -= NH_SPEC; }   /* half-window guard at both ends */
     const int span_n = s1 - s0 + 1;
 
@@ -443,7 +434,7 @@ int spectrogram_render(const int16_t *samples, int nsamples,
     for (int r = 0; r < rows; r++)
         for (int c = 0; c < W; c++) {
             float p = pw[(size_t)r * W + c];
-            pw[(size_t)r * W + c] = 10.0f * log10f((p > SPEC_TINY ? p : SPEC_TINY) / flo[c]);
+            pw[(size_t)r * W + c] = DB_PER_BEL * log10f((p > SPEC_TINY ? p : SPEC_TINY) / flo[c]);
         }
 
     /* Optional second whitening pass, across frequency this time. The per-bin
@@ -489,7 +480,7 @@ int spectrogram_render(const int16_t *samples, int nsamples,
             int len = (f % SPEC_TICK_LABEL == 0) ? SPEC_TICK_LEN_LABEL : SPEC_TICK_LEN;
             for (int y = yruler; y < yruler + len && y < H; y++) px[(size_t)y * W + c] = COL_TICK;
             if (f % SPEC_TICK_LABEL == 0) {
-                char b[8]; int n = snprintf(b, sizeof b, "%d", f);
+                char b[SPEC_NUMBER_LEN]; int n = snprintf(b, sizeof b, "%d", f);
                 int tx = c - (n * GLYPH_ADV - 1) / 2;
                 if (tx < 0) tx = 0;
                 if (tx + n * GLYPH_ADV > W) tx = W - n * GLYPH_ADV;

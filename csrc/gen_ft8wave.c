@@ -11,7 +11,7 @@ void synth_ft8wave(int *itone, int *nsymp, int *nspsp, float *btp, float *fsampl
     float fsample=*fsamplep, f0=*f0p;
     const float *ctab  = (const float *)ctx_genwave_ctab(ctx);   /* ctab[2*i],[2*i+1] */
     const float *pulse = (const float *)ctx_genwave_pulse(ctx);  /* pulse[m]=pulse(m+1) */
-    float hmod=1.0f, dt=1.0f/fsample, twopi=8.0f*atanf(1.0f);
+    float hmod=1.0f, dt=1.0f/fsample, twopi=(float)TWO_PI;
     float dphi_peak=twopi*hmod/(float)nsps;
     int ndphi=(nsym+PULSE_SYMBOLS-1)*nsps;
     float *dphi=malloc(sizeof(float)*ndphi);
