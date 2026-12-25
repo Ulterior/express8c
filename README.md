@@ -5,6 +5,10 @@ is a C port of the WSJT-X FT8 decoder. It runs on Linux and Windows and needs on
 FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
 it was made fast.
 
+**New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
+more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
+loses none.
+
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
 This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
@@ -57,7 +61,11 @@ elapsed 0.032 s wall, 0.055 s cpu (1.70x)
 ```
 
 `2` is the depth, a good choice for most uses. Without it the decoder uses depth 1,
-which is faster and finds less.
+which is faster and finds less. To find the most, add [`--extra-deep`](#--extra-deep):
+
+```sh
+./express8c_decode_c wavs/240822_182015.wav 2 --extra-deep
+```
 
 ## Build
 
@@ -158,12 +166,14 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 
 | Depth | How it works | Decodes in the 54 test recordings | Time, 1 thread | Time, 4 threads |
 |---|---|---|---|---|
-| 1 | One stage, basic error correction | 343 | 25 ms | 17 ms |
-| 2 | Three stages, stronger error correction | 403 | 49 ms | 34 ms |
-| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 89 ms | 52 ms |
+| 1 | One stage, basic error correction | 343 | 21 ms | 14 ms |
+| 2 | Three stages, stronger error correction | 403 | 37 ms | 25 ms |
+| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 73 ms | 45 ms |
+| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 88 ms | 54 ms |
+| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 159 ms | 94 ms |
 
 The times are averages per recording for the whole program, including its start, on a
-machine with 2 CPU cores. The program uses about 18 MB of memory.
+machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
@@ -174,23 +184,28 @@ depth 2 finds.
 ### `--extra-deep`
 
 Decodes signals that are about 1 dB weaker, and many more next to strong ones, but takes
-more than twice as long. The normal soft decisions compare tones within groups of up to 3
+about twice as long. The normal soft decisions compare tones within groups of up to 3
 symbols. With this option the decoder follows the phase and strength of a signal through
 all 79 symbols. It also refines the timing of the signals that it subtracts, and at depth 3
 it repeats the later stages once more, in another way, to find what is left.
 
-```sh
-./express8c_decode_c wavs/240822_182015.wav 2 --extra-deep
-```
+Synthetic signals at depth 2, each decoded with and without the option:
 
-| Depth | Decodes in the 54 test recordings | Lost | Takes about |
+| | Without | `--extra-deep` | Gain |
 |---|---|---|---|
-| 2 | 444 instead of 403 | none | 2.5 times as long |
-| 3 | 448 instead of 415 | none | 2.2 times as long |
+| Plain noise | 46.5% | 66.6% | +1.2 dB |
+| Slow fading | 73.3% | 81.0% | +1.1 dB |
+| Fast fading | 72.7% | 78.6% | +0.8 dB |
+| Drift up to ±2 Hz | 58.9% | 69.3% | +0.8 dB |
+| Noise pulses | 69.8% | 79.1% | +1.3 dB |
+| Next to a strong signal | 65.2% | 79.2% | – |
+| Busy band | 69.1% | 75.3% | – |
 
+- In the 54 test recordings it finds 41 more messages at depth 2 and 33 more at depth 3, and loses
+  none.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
-- On a crowded band it can lose a few signals that the normal decoder finds, but it finds many
-  more: of synthetic busy bands it decoded 75% of the signals instead of 69% at depth 2.
+- It can lose a signal that the normal decoder finds, but that is rare: of 37,244 synthetic signals
+  it gained 4,085 and lost 36.
 - False decodes in 2,550 synthetic recordings: 9 at depth 2 instead of 3, and 13 at depth 3
   instead of 9. In 6,000 recordings of noise alone there were none.
 - `--refine-fix` of earlier versions still works by itself. It is the last part of
@@ -499,7 +514,7 @@ fields, option names, exit codes and the settings of the spectrogram.
 | `expected 12000 Hz, got 48000` | Convert the recording ([Input](#input)). For a file from the encoder, use `-r 12000`. |
 | `need mono 16-bit PCM` | Convert the recording. For `multift8`, use `-c`. |
 | `not a WAV file` | The file is in another format, such as MP3 or FLAC. Convert it. |
-| No messages, no error | Check that the recording starts on the slot boundary. Look at the signals with `--png`, and try depth 2 or 3. |
+| No messages, no error | Check that the recording starts on the slot boundary. Look at the signals with `--png`, and try depth 2 or 3, or `--extra-deep`. |
 | `<...>` in messages | Use a [hash table file](#hashed-callsigns). |
 | `file ... already exists, not overwriting` | Delete the file or choose another name. |
 | `unknown option`, `could not match option` | Check the option's spelling, and put the message in quotes. |
