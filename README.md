@@ -10,6 +10,19 @@ it was made fast.
 This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
 [Spectrogram](#spectrogram).
 
+**Decoding speed comparison** on 2 cores of an Intel Xeon server (virtual machine, 8 GB of memory, Linux x64):
+
+| Project | Depth 1 ST | Depth 2 ST | Depth 3 ST | Depth 1 MT4 | Depth 2 MT4 | Depth 3 MT4 |
+|---|---|---|---|---|---|---|
+| [express8c](https://github.com/Ulterior/express8c) (C) | 17 ms | 33 ms | 69 ms | 10 ms | 20 ms | 39 ms |
+| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 115 ms | 232 ms | 458 ms | – | – | – |
+| [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 46 ms | 90 ms | 155 ms | 26 ms | 53 ms | 89 ms |
+| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 69 ms | 130 ms | 215 ms | 38 ms | 72 ms | 117 ms |
+| [express8rust](https://github.com/Ulterior/express8rust) (Rust, not released yet) | – | – | – | – | – | – |
+
+ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
+54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
+
 | Program | Does |
 |---|---|
 | `express8c_decode_c` | decodes a WAV file |
@@ -149,8 +162,8 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 2 | Three stages, stronger error correction | 403 | 49 ms | 34 ms |
 | 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 89 ms | 52 ms |
 
-The times are averages per recording for the whole program on a machine with 2 CPU
-cores. The program uses about 18 MB of memory.
+The times are averages per recording for the whole program, including its start, on a
+machine with 2 CPU cores. The program uses about 18 MB of memory.
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
