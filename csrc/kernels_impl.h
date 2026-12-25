@@ -135,10 +135,12 @@ KFN void KN(band_change)(const float *ar, const float *ai, const float *br, cons
  * their symbols. All bins of a block are done together, lag by lag, and only the
  * running maxima are kept, so there is no surface array to store and re-read. */
 KFN void KN(sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2) {
-    enum { W = SYNC_BLOCK + 2*LANES };                         /* a block and the tones above it */
-    static const int icos7[NCOSTAS] = COSTAS_ARRAY;
-    ALIGNED_LOCAL(float, loc, NHSYM*W);
-    ALIGNED_LOCAL(float, tone, NHSYM*SYNC_BLOCK);
+    enum { W = SYNC_ROW, NV = SYNC_BLOCK/LANES };
+    const ft8_tables *T = &ft8_tab;
+    const v8f six = SET8((float)(NCOSTAS-1));
+    ALIGNED_LOCAL(float, loc, (NHSYM+1)*W);
+    ALIGNED_LOCAL(float, tone, (NHSYM+1)*SYNC_BLOCK);
+    memset(loc + NHSYM*W, 0, sizeof(float)*W); memset(tone + NHSYM*SYNC_BLOCK, 0, sizeof(float)*SYNC_BLOCK);
     for (int ib = i0; ib < i1; ib += SYNC_BLOCK) {
         int nb = i1 - ib < SYNC_BLOCK ? i1 - ib : SYNC_BLOCK;
         for (int m = 0; m < NHSYM; m++) {                      /* s is 1-based in i and m */
@@ -151,31 +153,29 @@ KFN void KN(sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *
                 ST8(tone + m*SYNC_BLOCK + t, sm);
             }
         }
-        for (int t = 0; t < SYNC_BLOCK; t += LANES) {
-            v8f mx = SET8(0.0f), mx2 = SET8(0.0f); v8i jb = SET8I(-SYNC_LAG_NEAR), jb2 = SET8I(-SYNC_LAG_MAX);
-            for (int j = -SYNC_LAG_MAX; j <= SYNC_LAG_MAX; j++) {
+        v8f mx[NV], mx2[NV]; v8i jb[NV], jb2[NV];
+        for (int j = -SYNC_LAG_MAX; j <= SYNC_LAG_MAX; j++) {
+            const int32_t (*pt)[NCOSTAS] = T->sync_tone[j + SYNC_LAG_MAX], (*ps)[NCOSTAS] = T->sync_sum[j + SYNC_LAG_MAX];
+            const v8i lag = SET8I(j);
+            for (int i = 0; i*LANES < nb; i++) {
                 v8f ta = SET8(0.0f), tb = ta, tc = ta, t0a = ta, t0b = ta, t0c = ta;
                 for (int n = 0; n < NCOSTAS; n++) {
-                    int m = j + SYNC_LAG_START + SYMBOL_STEPS*n - 1, c = 2*icos7[n] + t;
-                    if (m >= 0) { ta = ta + LD8(loc + m*W + c); t0a = t0a + LD8(tone + m*SYNC_BLOCK + t); }
-                    m += SYMBOL_STEPS*ICOS2;
-                    tb = tb + LD8(loc + m*W + c); t0b = t0b + LD8(tone + m*SYNC_BLOCK + t);
-                    m += SYMBOL_STEPS*(ICOS3 - ICOS2);
-                    if (m < NHSYM) { tc = tc + LD8(loc + m*W + c); t0c = t0c + LD8(tone + m*SYNC_BLOCK + t); }
+                    ta = ta + LD8(loc + pt[0][n] + i*LANES); t0a = t0a + LD8(tone + ps[0][n] + i*LANES);
+                    tb = tb + LD8(loc + pt[1][n] + i*LANES); t0b = t0b + LD8(tone + ps[1][n] + i*LANES);
+                    tc = tc + LD8(loc + pt[2][n] + i*LANES); t0c = t0c + LD8(tone + ps[2][n] + i*LANES);
                 }
-                const v8f six = SET8((float)(NCOSTAS-1));
                 v8f x = ta + tb + tc, x0 = t0a + t0b + t0c; x0 = (x0 - x)/six; v8f abc = x/x0;
                 x = tb + tc; x0 = t0b + t0c; x0 = (x0 - x)/six; v8f bc = x/x0;
                 v8f v = SEL8(GT8(abc, bc), abc, bc);
-                if (j == -SYNC_LAG_MAX) mx2 = v;
-                else { v8i g = GT8(v, mx2); mx2 = SEL8(g, v, mx2); jb2 = (g & SET8I(j)) | (~g & jb2); }
-                if (j == -SYNC_LAG_NEAR) mx = v;
-                else if (j > -SYNC_LAG_NEAR && j <= SYNC_LAG_NEAR) { v8i g = GT8(v, mx); mx = SEL8(g, v, mx); jb = (g & SET8I(j)) | (~g & jb); }
+                if (j == -SYNC_LAG_MAX) { mx2[i] = v; jb2[i] = lag; }
+                else { v8i g = GT8(v, mx2[i]); mx2[i] = SEL8(g, v, mx2[i]); jb2[i] = (g & lag) | (~g & jb2[i]); }
+                if (j == -SYNC_LAG_NEAR) { mx[i] = v; jb[i] = lag; }
+                else if (j > -SYNC_LAG_NEAR && j <= SYNC_LAG_NEAR) { v8i g = GT8(v, mx[i]); mx[i] = SEL8(g, v, mx[i]); jb[i] = (g & lag) | (~g & jb[i]); }
             }
-            for (int q = 0; q < LANES && t + q < nb; q++) {
-                int i = ib + t + q;
-                red[i] = mx[q]; jpeak[i] = jb[q]; red2[i] = mx2[q]; jpeak2[i] = jb2[q];
-            }
+        }
+        for (int q = 0; q < nb; q++) {
+            int i = ib + q, k = q/LANES, l = q%LANES;
+            red[i] = mx[k][l]; jpeak[i] = jb[k][l]; red2[i] = mx2[k][l]; jpeak2[i] = jb2[k][l];
         }
     }
 }
@@ -622,9 +622,8 @@ KFN void KN(sub_amplitude)(const subsum_t *sums, float *ar, float *ai) {
     typedef double v2d __attribute__((vector_size(16)));
     typedef union { v4d v; v2d h[2]; double d[4]; } u4d;
     const ft8_tables *T = &ft8_tab;
-    double ring[RING][LANES];                                      /* the running totals at the last RING edges */
+    double ring[RING][LANES];                                  /* the running totals at the last RING edges */
     v4d r0 = {0,0,0,0}, r1 = r0;                               /* sum y, sum y;  sum y cos, sum y sin */
-    memset(ring, 0, sizeof ring);
     int slot = 0, rot = 0, orot = SUBROT - H;                  /* e mod RING, e mod SUBROT, (e-H) mod SUBROT */
     for (int e = 0; e <= SUBBLK + H; e++) {                    /* the totals now cover blocks 0..e-1 */
         *(v4du *)ring[slot] = r0; *(v4du *)(ring[slot] + 4) = r1;

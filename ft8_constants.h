@@ -151,6 +151,7 @@
 #define SYNCMIN_DEEP   1.3f
 #define SYNC_LAG_MAX     62
 #define SYNC_LAG_NEAR    10
+#define SYNC_LAGS      (2*SYNC_LAG_MAX+1)
 #define SYNC_LAG_START   12     /* lag 0 is a start 0.5 s into the slot        */
 #define SYNC_PERCENTILE 0.40f   /* the bin that stands for no signal           */
 #define MAXPRECAND     1000     /* candidates before duplicates are removed    */
@@ -252,7 +253,8 @@
 #define LANES             8     /* floats handled at once                      */
 #define NCHK_PAD         88     /* LDPC_M rounded up to whole vectors          */
 #define NBIT_PAD        176     /* LDPC_N rounded up to whole vectors          */
-#define SYNC_BLOCK       64     /* bins handled at once by the sync search     */
+#define SYNC_BLOCK       64     /* bins handled at once by the sync search ... */
+#define SYNC_ROW       (SYNC_BLOCK+2*LANES)     /*   ... and the tones above them */
 #define SPEC_TASK        12     /* work per parallel task: spectra ...         */
 #define BASE_TASK         8     /*   ... baseline spectra ...                  */
 #define SYMBOL_TASK       8     /*   ... and symbols                           */

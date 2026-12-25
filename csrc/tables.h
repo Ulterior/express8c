@@ -16,6 +16,10 @@ typedef struct {
     uint32_t crc_bit[LDPC_K];               /* CRC-14 syndrome of each message bit */
     /* Costas tones at 200 S/s, shifted by each trial frequency offset */
     float csr[NDELF][NCOSTAS][NSPS2], csi[NDELF][NCOSTAS][NSPS2];
+    /* sync search: for each lag, array and tone, where the block of spectra has the sync
+     * tone and the block of tone sums its symbol. Symbols outside the recording are in row
+     * NHSYM, which is 0. */
+    int32_t sync_tone[SYNC_LAGS][NCOSTAS_ARRAYS][NCOSTAS], sync_sum[SYNC_LAGS][NCOSTAS_ARRAYS][NCOSTAS];
     /* recombination of half-size complex FFTs into real-input spectra */
     float tw3840r[NH_SPEC+LANES], tw3840i[NH_SPEC+LANES];              /* e^{-2 pi i k/3840}       */
     float twAr[TW_COARSE], twAi[TW_COARSE], twBr[TW_FINE], twBi[TW_FINE];          /* e^{-2 pi i k/192000}: k = TW_FINE*a+b */

@@ -82,7 +82,6 @@ static void trial_task(void *arg, int t) {
         ft8_kern->sub_apply(in, x + s*NSPS, J.S->cr + s*NSPS, J.S->ci + s*NSPS, J.ar + s*NB, J.ai + s*NB);
         if (in == tmp) for (int i = 0; i < NSPS; i++) if (j + i < 0 || j + i >= NMAX) x[s*NSPS+i] = 0.0f;
     }
-    memset(x + NWAVE, 0, sizeof(float)*(TRIAL_LEN - NWAVE));
     ft8_fft(J.S->refine_fix ? FFT_TRIAL_FIX : FFT_TRIAL, x, z);
     const float df = (float)FT8_FS/NMAX;
     int ia = (int)((R->f0 - BAND_BELOW*FT8_BAUD)/df), ib = (int)((R->f0 + BAND_ABOVE*FT8_BAUD)/df);
@@ -118,8 +117,9 @@ void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine)
         trial_t R = {&J, f0, {START(-TRIAL_STEP), START(0), START(TRIAL_STEP)}, {0,0,0}};
         for (int i = 0; i < TRIALS; i++) {
             if (S->trial[i] && S->trial_fix != S->refine_fix) { ft8_free(S->trial[i]); S->trial[i] = NULL; }
-            if (!S->trial[i])
-                S->trial[i] = ft8_alloc(sizeof(float)*(TRIAL_LEN + TRIAL_PAD_IN + 2*(S->refine_fix ? TRIAL_NFFT_FIX : TRIAL_NFFT) + TRIAL_PAD_FFT + 2*(SUBBLK + LANES)) + sizeof(subsum_t)*NSYMBOLS);
+            if (S->trial[i]) continue;
+            S->trial[i] = ft8_alloc(sizeof(float)*(TRIAL_LEN + TRIAL_PAD_IN + 2*(S->refine_fix ? TRIAL_NFFT_FIX : TRIAL_NFFT) + TRIAL_PAD_FFT + 2*(SUBBLK + LANES)) + sizeof(subsum_t)*NSYMBOLS);
+            memset((float *)S->trial[i] + NWAVE, 0, sizeof(float)*(TRIAL_LEN - NWAVE));   /* silence after the signal */
         }
         S->trial_fix = S->refine_fix;
         ft8_parallel(phase_task, &J, NTASK);

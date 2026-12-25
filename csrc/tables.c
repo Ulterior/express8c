@@ -45,6 +45,11 @@ static void demod(void) {
         double ph = TWO_PI * (icos7[i]*j/(double)NSPS2 + (f - NDELF/2)*(double)FREQ_STEP*j*NDOWN/FT8_FS);
         T->csr[f][i][j] = (float)cos(ph); T->csi[f][i][j] = (float)sin(ph);
     }
+    for (int l = 0; l < SYNC_LAGS; l++) for (int a = 0; a < NCOSTAS_ARRAYS; a++) for (int n = 0; n < NCOSTAS; n++) {
+        int m = l - SYNC_LAG_MAX + SYNC_LAG_START + SYMBOL_STEPS*(n + a*ICOS2) - 1;
+        if (m < 0 || m > NHSYM) m = NHSYM;
+        T->sync_tone[l][a][n] = m*SYNC_ROW + 2*icos7[n]; T->sync_sum[l][a][n] = m*SYNC_BLOCK;
+    }
     for (int k = 0; k < NH_SPEC+LANES; k++) {
         T->tw3840r[k] = (float)cos(TWO_PI*k/NFFT_SPEC); T->tw3840i[k] = (float)-sin(TWO_PI*k/NFFT_SPEC);
     }
