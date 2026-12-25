@@ -109,7 +109,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         E.ndeep = ipass == 1 && ndepth == DEPTH_DEEP ? DEPTH_NORMAL : ndepth;
         int ncand = sync8(S, &ifa, &ifb, syncmin, nfqso, MAXCAND, nzhsym, cand, sbase), ntodo = 0;
         for (int c = 0; c < ncand; c++) {
-            const tried_t *t = state_find(S, cand[CAND_FIELDS*c], cand[CAND_FIELDS*c+1], E.ndeep);
+            const tried_t *t = state_find(S, cand[CAND_FIELDS*c], cand[CAND_FIELDS*c+1], E.ndeep, ft8b_known_bits(&E));
             if (t) { R[c].ok = 0; R[c].tried = 0; } else todo[ntodo++] = c;
         }
         pass_t P = {&E, cand, sbase, R, todo};

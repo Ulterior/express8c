@@ -17,4 +17,6 @@ typedef struct {
 } ft8b_result;
 void ft8b_prepare(const ft8b_env *E);
 void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R);
+/* is a-priori information tried at this stage? */
+static inline int ft8b_known_bits(const ft8b_env *E) { return E->nzhsym >= STAGE_FULL && (E->lapon || E->ncontest == CONTEST_HOUND); }
 #endif

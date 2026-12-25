@@ -142,6 +142,8 @@ on one thread takes 58 ms.
   failed before is skipped if the changes in its own band since then stay under
   1e-8 of the band's energy (-80 dB). Of the measured repeats, 86% lie below
   that, most of them between 1e-13 and 1e-9 or exactly zero. (`state.c`)
+  With a-priori information the last stage tries the candidates again, unless they had no
+  sync, because the earlier stages do not use it. Versions before 1.1.1 skipped them.
 - **Frequency correction done twice.** Each candidate's 2,812 samples were rotated
   by the found offset, then overwritten by a fresh downsampling.
 - **Symbol spectra of rejected candidates.** 84% of candidates fail the check of the

@@ -36,8 +36,9 @@ typedef struct {
 void state_alloc(ft8_state *S);
 void state_free(ft8_state *S);
 void state_new_audio(ft8_state *S);    /* forget the earlier passes */
-/* the candidate failed before and its band has not changed since */
-const tried_t *state_find(const ft8_state *S, float f1, float xdt, int ndeep);
+/* the candidate failed before and its band has not changed since. known_bits: a-priori information will be tried, which may
+ * succeed where nothing else did */
+const tried_t *state_find(const ft8_state *S, float f1, float xdt, int ndeep, int known_bits);
 void state_record(ft8_state *S, float f1, float xdt, int ndeep, int what);
 ft8_state *ctx_state(void *ctx);
 #endif

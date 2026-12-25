@@ -7,7 +7,7 @@ it was made fast.
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
-loses none.
+loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
@@ -469,7 +469,7 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `nfa`, `nfb` | 200, 4007 | Band to search in Hz, limited to 100 to 4910 |
 | `nfqso` | 1500 | Candidates within 10 Hz of this frequency are tried first |
 | `extra_deep` | false | As `--extra-deep`; needs depth 2 or 3 |
-| `apriori` | false | Use known callsigns to decode weaker signals |
+| `apriori` | false | Use known callsigns to decode weaker signals, see [below](#known-callsigns) |
 | `myCall`, `hisCall` | `K1ABC`, `W9XYZ` | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |
 
@@ -480,6 +480,27 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
   `decode_context_set_for_thread()`. One decode at a time uses the worker threads; others
   run on their own thread.
 - `ft8_pool_stop()` ends the worker threads. The next decode starts them again.
+
+### Known callsigns
+
+When you wait for an answer, most of the next message is known already. With `apriori` the
+decoder uses that to find weaker signals near `nfqso`:
+
+```c
+p.apriori = true;
+strcpy(p.myCall, "LY1H");   p.myCallLen = 4;
+strcpy(p.hisCall, "K1ABC"); p.hisCallLen = 5;
+p.nfqso = 1210;                    /* where the other station is, Hz */
+p.nqsoprogress = 3;                /* you have sent R and a report */
+```
+
+| Decoded of 240 signals at -22.5 dB, depth 2 | Without | `apriori` |
+|---|---|---|
+| Normal | 5 | 138 |
+| `extra_deep` | 94 | 215 |
+
+In 1,500 recordings of noise alone it decoded nothing. It takes about 20% longer. Versions before 1.1.1
+skipped many of these signals: they found 97 and 94.
 
 ## Tests
 

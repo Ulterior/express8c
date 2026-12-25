@@ -205,14 +205,15 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
      * so depth 2 leaves it out. */
     static const signed char order[NLLR+1] = {0, TRK_LLR, 1, 2, 3};
     const int nllr = !E->track ? NLLR : E->ndeep >= DEPTH_DEEP ? NLLR+1 : 2;
-    if (E->nzhsym >= STAGE_FULL && (E->lapon || E->ncontest == CONTEST_HOUND)) { nap = E->lapcqonly ? 1 : nappasses[E->nQSOProgress]; R->tried = 0; }
+    if (ft8b_known_bits(E)) { nap = E->lapcqonly ? 1 : nappasses[E->nQSOProgress]; R->tried = 0; }
     float tracked[NBIT_PAD]; ALIGNED_LOCAL(track_t, T, E->track ? 1 : 0);
     if (E->track) {                                            /* is there a signal at all? */
         int none = ft8_kern->track_quick(&D) < TRK_QUICK;
         if (!none) { ft8_kern->track_prepare(&D, NULL, T); none = ft8_kern->track(T, TRK_FAST, TRK_FAST+1, NULL, NULL, NULL) < TRK_FIRST; }
         if (!none) none = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked) < TRK_ALL;
-        if (none && !(nap && fabsf(f1 - (float)E->nfqso) <= QSO_NEAR)) { R->tried = TRY_SYNC_FAIL; return; }
-        if (none) {                                            /* near the QSO, known bits may still help */
+        if (none && fabsf(f1 - (float)E->nfqso) > QSO_NEAR) { R->tried = TRY_SYNC_FAIL; return; }
+        if (none && !nap) return;                              /* TRY_FAIL: near the QSO, known bits may still help later */
+        if (none) {                                            /*   ... or now */
             ft8_kern->track_prepare(&D, NULL, T); ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked); first = nllr;
         }
     }
