@@ -125,8 +125,7 @@
 #define STAGE_MIDDLE   47
 #define STAGE_FULL     50
 #define STAGE_SAMPLES 3456
-#define ROUND_STAGES    3       /* stages of a decode ...                      */
-#define SECOND_ROUND_STAGES 2   /*   ... and of its second round (refine_fix)  */
+#define ROUND_STAGES    3       /* stages of depth 2; beyond it one more follows */
 #define EARLY_MAX_DT 0.396f     /* s: later signals are not complete at STAGE_MIDDLE */
 #define PASSES_FAST     2       /* passes per stage at depth 1 ...             */
 #define PASSES_FULL     3       /*   ... and at depths 2 and 3                 */
@@ -172,6 +171,15 @@
                                  * candidate is given up                       */
 #define NSYNC_WEAK       10     /* with at most this many it needs SNR_MIN     */
 #define NLLR              4     /* sets of soft bits: 1, 2, 3 symbols, ratios  */
+/* Second try of a signal that did not decode, a little beside the best time and frequency of its sync symbols: steps of
+ * 5 ms and of SECOND_TRY_HZ. The first SECOND_TRIES at depth 2, all at depth 3. */
+#define NSYNC_SECOND_TRY 10     /* least number of good sync symbols           */
+#define SECOND_TRIES      4
+#define SECOND_TRIES_DEEP 8
+#define SECOND_TRY_HZ  0.25f
+#define SECOND_TRY_STEPS {{-1,0}, {1,0}, {0,-1}, {0,1}, {-2,0}, {2,0}, {0,-2}, {0,2}}
+#define SECOND_TRY_SETS   3     /* beside the frequency: soft bits from 2 and 3 symbols */
+#define SECOND_TRY_OSD    0     /* OSD as at depth 2: more takes long and finds little */
 #define LLR_SCALE     2.83f
 #define LLR_LIMIT    3.0e38f    /* anything larger is no number                */
 #define MAX_HARD_ERRORS  36
@@ -250,12 +258,9 @@
 #define TRK_KNOWN     20.0f     /* log-likelihood ratio of a bit that is known a priori */
 #define TRK_OSD_TRIES     2
 #define TRIED_TRACKER     8     /* added to the depth for failed candidates that were tried with it */
-/* Second try of a signal that did not decode, a little beside the best time and frequency of its sync symbols: steps of
- * 5 ms and of SECOND_TRY_HZ. The first SECOND_TRIES at depth 2, all at depth 3. */
-#define SECOND_TRIES      3
-#define SECOND_TRIES_DEEP 10
-#define SECOND_TRY_HZ  0.25f
-#define SECOND_TRY_STEPS {{-1,0}, {1,0}, {-2,0}, {2,0}, {-3,0}, {3,0}, {0,-1}, {0,1}, {0,-2}, {0,2}}
+#define TRK_TRIES         3     /* second tries, as below: at depth 2 ...      */
+#define TRK_TRIES_DEEP   10     /*   ... and at depth 3                        */
+#define TRK_TRY_STEPS {{-1,0}, {1,0}, {-2,0}, {2,0}, {-3,0}, {3,0}, {0,-1}, {0,1}, {0,-2}, {0,2}}
 #define TRK_UNLIKELY   5.0f     /* models this much (e^5) less likely than the best are left out */
 #define TRK_SNR_MIN    0.5f     /* signal to noise in a tone is taken as at least this ... */
 #define TRK_SNR_MAX   40.0f     /*   ... and at most this                      */

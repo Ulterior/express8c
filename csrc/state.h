@@ -30,7 +30,7 @@ typedef struct {
     float *ar, *ai;                    /* its filtered amplitude at block edges */
     float *trial[TRIALS];                   /* refinement scratch, allocated when first needed */
     int refine_fix, trial_fix;         /* corrected time refinement is on; trial[] is sized for it */
-    int nearly, nfound;                /* decodes after stage 41 and after stage 50, for the later rounds */
+    int nfound;                        /* decodes after stage 50, for the one that runs again */
 } ft8_state;
 
 void state_alloc(ft8_state *S);

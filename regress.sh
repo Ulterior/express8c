@@ -3,8 +3,7 @@
 # regress.sh -- decode the 54 test recordings and compare every line with the
 # references. Run this on every change; regress3.sh does the same at depth 3.
 #
-# goldens/ and goldens3/ are the output of version 1.2.1 at depth 2 and 3. It has all
-# messages of the original express8 decoder and 14 more. Other compilers and
+# goldens/ and goldens3/ are the output of version 1.3 at depth 2 and 3. Other compilers and
 # processors may round differently, so a file passes if messages, SNR, time, frequency and AP type are all the same, the sync
 # strength is within 0.2 and the quality within 0.04. The files that are not
 # byte-identical are listed.

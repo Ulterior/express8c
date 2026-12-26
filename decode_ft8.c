@@ -127,7 +127,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     decodes = outputArray; // assign thread local variable to get output
 
     const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
-    int iterations[ROUND_STAGES + SECOND_ROUND_STAGES + 1];   // ends with a 0
+    int iterations[ROUND_STAGES + 2];   // ends with a 0
     memset(iterations, 0x0, sizeof(iterations));
 
     if (params->ndepth == DEPTH_FAST) {
@@ -138,17 +138,13 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         iterations[0] = STAGE_EARLY;
         iterations[1] = STAGE_MIDDLE;
         iterations[2] = STAGE_FULL;
-        if (extra_deep) { // all of depth 2 first, so that nothing it finds can be lost, then the channel tracker
-            iterations[3] = STAGE_FULL;
-        } else if (params->refine_fix) { // second round
-            iterations[3] = STAGE_MIDDLE;
-            iterations[4] = STAGE_FULL;
-        }
+        // all of depth 2 first, so that nothing it finds can be lost, then what goes beyond it
+        if (extra_deep || params->ndepth >= DEPTH_DEEP || params->refine_fix) iterations[ROUND_STAGES] = STAGE_FULL;
     }
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
-        const bool later = i >= ROUND_STAGES;
+        const bool again = i >= ROUND_STAGES;
 
         ft8_decode_run(&mycallback,
         decode_context_ptr,
@@ -160,7 +156,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         params->nfa,
         params->nfb,
         nzhsym,
-        extra_deep && !later ? DEPTH_NORMAL : params->ndepth,
+        params->ndepth > DEPTH_NORMAL && !again ? DEPTH_NORMAL : params->ndepth,
         params->emedelay,
         ncontest,
         nagain,
@@ -169,8 +165,8 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         napwid,
         mycall,
         hiscall,
-        later && !extra_deep,
-        later && extra_deep);
+        again,
+        again && extra_deep);
 
     }
     decodes = NULL; // clear thread local variable

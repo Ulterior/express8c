@@ -42,7 +42,7 @@ void state_free(ft8_state *S) {
     for (int i = 0; i < TRIALS; i++) if (S->trial[i]) ft8_free(S->trial[i]);
 }
 void state_new_audio(ft8_state *S) {
-    S->cur = 0; S->npass = 0; S->ntried = 0; S->nclean = 0; S->diverged = 0; S->nearly = S->nfound = 0;
+    S->cur = 0; S->npass = 0; S->ntried = 0; S->nclean = 0; S->diverged = 0; S->nfound = 0;
     memset(S->tried_at, -1, sizeof S->tried_at);
 }
 

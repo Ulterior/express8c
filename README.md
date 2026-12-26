@@ -5,17 +5,45 @@ is a C port of the WSJT-X FT8 decoder. It runs on Linux, Windows and the Raspber
 FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
 it was made fast.
 
+**Decodes signals down to about -23 dB SNR, up to about 1.8 dB weaker than the standard WSJT-X decoder does.** See
+[Sensitivity](#sensitivity).
+
+**New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
+[second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
+[`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Messages in the 54 test recordings:
+
+| | 1.2.1 | 1.3 |
+|---|---|---|
+| Depth 1 | 353 | 353 |
+| Depth 2 | 417 | 430 |
+| Depth 3 | 429 | 447 |
+| Depth 2, `--extra-deep` | 458 | 481 |
+| Depth 3, `--extra-deep` | 464 | 494 |
+
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
 
-**New in 1.3: [`--extra-deep`](#--extra-deep) finds more and loses nothing.** It keeps every message of the normal decoder
-at depth 2 and gives signals that do not decode a second try. In the 54 test recordings it finds 478 messages at depth 2
-(1.2: 458, without the option: 417) and 493 at depth 3 (1.2: 464).
-
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
+
+### Sensitivity
+
+The signal-to-noise ratio at which half of the signals decode, in plain noise. It is measured in 2500 Hz, as usual for FT8:
+
+| Decoder | Half decode at |
+|---|---|
+| The method of WSJT-X, depth 2 (express8c 1.2.1) | -20.8 dB |
+| The method of WSJT-X, depth 3 (express8c 1.2.1) | -20.9 dB |
+| Depth 2 | -21.2 dB |
+| Depth 3 | -21.4 dB |
+| Depth 2, `--extra-deep` | -22.6 dB |
+| Depth 3, `--extra-deep` | **-22.7 dB** |
+
+These are 1,800 synthetic signals for each decibel, without [known callsigns](#known-callsigns), which help further. WSJT-X
+itself was not run: the first two rows are its decoder as ported to C here. The improvements of WSJT-X 3.0.2 add about 0.2 dB
+to them. With fading the gain is smaller, 1.1 to 1.4 dB.
 
 ### Why strong signals were missed
 
@@ -35,7 +63,7 @@ Every message found before is still found. [More about it](OPTIMIZATIONS.md#stro
 
 ### Example and speed
 
-![Spectrogram of a recording with 23 decoded messages](docs/spectrogram.png)
+![Spectrogram of a recording with 25 decoded messages](docs/spectrogram.png)
 
 This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
 [Spectrogram](#spectrogram).
@@ -44,7 +72,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 
 | Project | Depth 1 ST | Depth 2 ST | Depth 3 ST | Depth 1 MT4 | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 15 ms | 30 ms | 66 ms | 9 ms | 19 ms | 39 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 15 ms | 36 ms | 87 ms | 9 ms | 22 ms | 52 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 117 ms | 240 ms | 481 ms | – | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 48 ms | 94 ms | 162 ms | 27 ms | 54 ms | 92 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 71 ms | 132 ms | 221 ms | 38 ms | 74 ms | 123 ms |
@@ -53,11 +81,14 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
 54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
 
-With `--extra-deep`, which finds more messages: at depth 2 express8c finds 478 instead of 417 in these recordings and the others 458, at depth 3 it finds 493 instead of 429 and the others 464:
+express8c 1.3 finds more messages than the other four, which do not have its [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try) yet: 430 instead of 417 at depth 2 and
+447 instead of 429 at depth 3.
+
+With `--extra-deep` express8c finds 481 messages at depth 2 and 494 at depth 3, the others 458 and 464:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 87 ms | 141 ms | 51 ms | 80 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 94 ms | 146 ms | 57 ms | 85 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 602 ms | 1152 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 185 ms | 319 ms | 110 ms | 179 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 312 ms | 529 ms | 172 ms | 290 ms |
@@ -133,16 +164,16 @@ The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
 To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
 and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
 
-Decoding times of version 1.1.4 on a Raspberry Pi 5; 1.2.1 finds one message more in the second recording and takes 3 to
-5% longer:
+Decoding times of version 1.1.4 on a Raspberry Pi 5. Version 1.3 finds more, see the last columns, and on a PC it takes about 25% longer
+at depth 2, 40% at depth 3, and with `--extra-deep` 40% at depth 2 and 10% at depth 3:
 
-| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` |
-|---|---|---|---|---|---|---|
-| `wavs/240822_182015.wav`, 8 messages | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms |
-| `wavs/241002_075830.wav`, 22 messages (24 with `--extra-deep`, 26 since 1.3) | 4 | | 107 ms | | 396 ms | |
-| `wavs/240822_182015.wav` | 1 | | 167 ms | | | |
+| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` | Messages, 1.1.4 | Messages, 1.3 |
+|---|---|---|---|---|---|---|---|---|
+| `wavs/240822_182015.wav` | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms | 8 at depth 2 | 8 at depth 2, 9 with `--extra-deep` |
+| `wavs/241002_075830.wav` | 4 | | 107 ms | | 396 ms | | 22 at depth 2, 24 with `--extra-deep` | 25 at depth 2, 28 with `--extra-deep` |
+| `wavs/240822_182015.wav` | 1 | | 167 ms | | | | | |
 
-It found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
+Version 1.1.4 found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
 test recordings.
 
 ### Windows
@@ -235,51 +266,50 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | Depth | How it works | Decodes in the 54 test recordings | Time, 1 thread | Time, 4 threads |
 |---|---|---|---|---|
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
-| 2 | Three stages, stronger error correction | 417 | 34 ms | 23 ms |
-| 3 | As 2, but also tries weaker candidates and harder error correction | 429 | 70 ms | 43 ms |
-| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 478 | 94 ms | 58 ms |
-| 3 `--extra-deep` | The same, and tries harder | 493 | 149 ms | 87 ms |
+| 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 42 ms | 28 ms |
+| 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 93 ms | 57 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 481 | 100 ms | 64 ms |
+| 3 `--extra-deep` | The same, and tries harder | 494 | 153 ms | 90 ms |
 
 The times are averages per recording for the whole program, including its start, on a
-machine with 2 CPU cores. The program uses about 18 MB of memory, or 23 MB with `--extra-deep`.
+machine with 2 CPU cores. The program uses 18 to 20 MB of memory, or 23 MB with `--extra-deep`.
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
 
-Depth 3 finds more in total, but it can miss a signal in a particular recording that
-depth 2 finds.
+Depth 3 keeps every message that depth 2 finds, and adds to them. Before version 1.3 it could miss some.
 
 ### `--extra-deep`
 
-Decodes signals that are 1 to 1.7 dB weaker, and many more next to strong ones, but takes
-two to three times as long. It works in three steps:
+Decodes signals that are 0.8 to 1.4 dB weaker than depth 2 does, and many more next to strong ones, but takes
+about 2.5 times as long. It works in three steps:
 
 1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
 2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal
    soft decisions compare tones within groups of up to 3 symbols. Now the decoder follows the phase and strength of a signal
    through all 79 symbols.
-3. If a signal is there but does not decode, it gets a second try 5 or 10 ms beside the best time. At depth 3 there are more
-   tries, up to 15 ms and 0.5 Hz beside it.
+3. If a signal is there but does not decode, it gets a second try here, too, 5 or 10 ms beside the best time. At depth 3 there
+   are more tries, up to 15 ms and 0.5 Hz beside it.
 
 Synthetic signals at depth 2, each decoded with and without the option:
 
 | | Without | `--extra-deep` | Gain |
 |---|---|---|---|
-| Plain noise | 47.1% | 75.9% | +1.7 dB |
-| Slow fading | 74.4% | 83.9% | +1.3 dB |
-| Fast fading | 73.1% | 81.1% | +1.1 dB |
-| Drift up to ±2 Hz | 58.4% | 73.6% | +1.2 dB |
-| Noise pulses | 69.9% | 81.0% | +1.6 dB |
-| Next to a strong signal | 64.6% | 82.0% | – |
-| Busy band | 67.9% | 76.9% | – |
+| Plain noise | 53.4% | 75.9% | +1.4 dB |
+| Slow fading | 76.9% | 84.0% | +1.0 dB |
+| Fast fading | 75.7% | 81.2% | +0.8 dB |
+| Drift up to ±2 Hz | 62.9% | 73.8% | +0.9 dB |
+| Noise pulses | 71.1% | 81.0% | +1.4 dB |
+| Next to a strong signal | 67.4% | 82.1% | – |
+| Busy band | 69.8% | 76.9% | – |
 
-- In the 54 test recordings it finds 61 more messages than depth 2 and loses none. With depth 3 it finds 76 more.
+- In the 54 test recordings it finds 51 more messages than depth 2 and loses none. With depth 3 it finds 64 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
-- Of 34,027 synthetic signals it gained 4,535 at depth 2 and 5,045 at depth 3, and lost none that depth 2 finds. A signal
+- Of 34,027 synthetic signals it gained 3,482 at depth 2 and 3,964 at depth 3, and lost none that depth 2 finds. A signal
   that only depth 3 without the option finds can be missing, but that is rare.
-- False decodes in these 2,450 synthetic recordings: 5 at depth 2 instead of 3, and 8 at depth 3 instead of 9. In
+- False decodes in these 2,450 synthetic recordings: 6 at depth 2 instead of 4, and 8 at depth 3 instead of 10. In
   6,000 recordings of noise alone there were none.
-- `--refine-fix` of earlier versions still works by itself. With `--extra-deep` it is not needed.
+- `--refine-fix` of earlier versions still works at depth 2. Depth 3 and `--extra-deep` include it.
 
 [OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding) has the method and all measurements.
 
@@ -628,7 +658,7 @@ p.nqsoprogress = 3;                /* you have sent R and a report */
 
 | Decoded of 240 signals at -22.5 dB, depth 2 | Without | `apriori` |
 |---|---|---|
-| Normal | 4 | 163 |
+| Normal | 7 | 163 |
 | `extra_deep` | 132 | 217 |
 
 In 1,500 recordings of noise alone it decoded nothing. It takes about 20% longer. Versions before 1.1.1
@@ -645,8 +675,8 @@ The scripts run on Linux and need bash. Run them from this folder after building
 
 `BIN=./other_build` in front of a script tests another decoder.
 
-The references are the output of version 1.2.1. It finds every message that the original express8 decoder
-finds in these recordings, and 14 more. A test also passes if only the sync strength or the quality differs slightly;
+The references are the output of version 1.3. At depth 2 it finds every message that the original express8 decoder
+finds in these recordings, and 27 more; at depth 3 it finds 33 more and misses one. A test also passes if only the sync strength or the quality differs slightly;
 `regress.sh` lists such recordings.
 
 | Folder | Holds |
