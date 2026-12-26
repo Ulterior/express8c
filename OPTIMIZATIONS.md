@@ -6,6 +6,28 @@ The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
 
+## Stored FFT plans
+
+FFTW can split a transform into steps in many ways. Until version 1.1.2 it guessed which one is fastest. The best ones
+are now in `csrc/fft_plans.h`. FFTW found them in a complete search (`FFTW_PATIENT`), which took from seconds to minutes; to
+load them takes about 0.2 ms.
+
+| Transform | Used for | Before | Stored plan |
+|---|---|---|---|
+| 1920 | spectra | 2.4 us | 1.5 us |
+| 3200 | each candidate | 5.4 us | 2.8 us |
+| 96000 | spectrum of the recording | 244 us | 142 us |
+| 45000 | time refinement | 134 us | 74 us |
+| 90000 | the same with `--extra-deep` | 235 us | 157 us |
+
+- Averages over the 54 recordings, 1 thread, decoding only: depth 1 16.7 to 13.9 ms, depth 2 32.6 to 28.5 ms, depth 3 68.7 to
+  62.2 ms, depth 2 with `--extra-deep` 77.3 to 69.1 ms, depth 3 142.8 to 130.2 ms.
+- The output for the 54 recordings is identical to that of 1.1.2, byte for byte, in these five settings.
+- The plans have the same steps for AVX and SSE2, so the results are the same on a processor without AVX.
+- If FFTW lacks one of the routines, it refuses the stored plans and makes its own as before. The output is the same.
+- FFTW in the Windows release now uses AVX, too. Before, it had only SSE2, which takes 1.6 times as long.
+- The times are from an Intel Xeon. On another processor a different plan might be faster still.
+
 ## Extra deep decoding
 
 The option `--extra-deep` decodes weaker signals. Without it nothing changes: the output is the

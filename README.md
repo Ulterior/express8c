@@ -8,6 +8,7 @@ it was made fast.
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
 loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
+1.1.3 finds the same as 1.1.2 and is 9 to 17% faster.
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
@@ -18,7 +19,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 
 | Project | Depth 1 ST | Depth 2 ST | Depth 3 ST | Depth 1 MT4 | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 17 ms | 33 ms | 69 ms | 10 ms | 20 ms | 39 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 14 ms | 28 ms | 62 ms | 8 ms | 18 ms | 37 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 115 ms | 232 ms | 458 ms | – | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 46 ms | 90 ms | 155 ms | 26 ms | 53 ms | 89 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 69 ms | 130 ms | 215 ms | 38 ms | 72 ms | 117 ms |
@@ -31,7 +32,7 @@ With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, a
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 77 ms | 143 ms | 46 ms | 86 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 69 ms | 130 ms | 41 ms | 75 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 575 ms | 1094 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 178 ms | 307 ms | 106 ms | 172 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 301 ms | 507 ms | 167 ms | 282 ms |
@@ -176,11 +177,11 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 
 | Depth | How it works | Decodes in the 54 test recordings | Time, 1 thread | Time, 4 threads |
 |---|---|---|---|---|
-| 1 | One stage, basic error correction | 343 | 21 ms | 14 ms |
-| 2 | Three stages, stronger error correction | 403 | 37 ms | 25 ms |
-| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 73 ms | 45 ms |
-| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 83 ms | 52 ms |
-| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 151 ms | 90 ms |
+| 1 | One stage, basic error correction | 343 | 16 ms | 11 ms |
+| 2 | Three stages, stronger error correction | 403 | 31 ms | 21 ms |
+| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 64 ms | 40 ms |
+| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 69 ms | 43 ms |
+| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 134 ms | 80 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.

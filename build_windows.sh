@@ -16,7 +16,8 @@
 #       sudo apt-get install gcc-mingw-w64-x86-64
 #       FFTW_DIR=/path/to/fftw-win ./build_windows.sh
 #     FFTW_DIR needs include/fftw3.h and lib/libfftw3f.a built for Windows:
-#       ./configure --host=x86_64-w64-mingw32 --enable-float --enable-sse2 \
+#       ./configure --host=x86_64-w64-mingw32 --enable-float --enable-sse2 --enable-avx \
+#           CC="x86_64-w64-mingw32-gcc -Wa,-muse-unaligned-vector-move" \
 #           --with-our-malloc --prefix=/path/to/fftw-win
 #       make && make install
 #

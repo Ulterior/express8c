@@ -1,12 +1,14 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
 /* fft.c -- see fft.h. Real-input transforms are done as complex ones of half the
- * size (see kernels_impl.h): faster than FFTW's estimated real plans here, and
- * planning them takes microseconds instead of milliseconds. */
+ * size (see kernels_impl.h): faster than FFTW's estimated real plans here. The plans
+ * are in fft_plans.h. */
 #include <fftw3.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "fft.h"
+#include "fft_plans.h"
 #include "kernels.h"
 
 static const struct { int n, sign; } spec[FFT_COUNT] = {
@@ -16,10 +18,31 @@ static fftwf_plan plan[FFT_COUNT];
 static pthread_once_t once[FFT_COUNT] = {PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT};
 static pthread_mutex_t planner = PTHREAD_MUTEX_INITIALIZER;     /* FFTW's planner is not thread-safe */
 
+/* Give FFTW the stored plans. Their text has to begin with the line by which this FFTW knows its own. FFTW refuses them
+ * if it lacks one of the routines, and then plans by itself, which is slower but otherwise the same. */
+static int offer(const char *own, size_t header, const char *plans) {
+    size_t n = strlen(plans);
+    char *text = malloc(header + n + sizeof ")\n");
+    if (!text) return 0;
+    memcpy(text, own, header); memcpy(text + header, plans, n); memcpy(text + header + n, ")\n", sizeof ")\n");
+    int taken = fftwf_import_wisdom_from_string(text);
+    free(text);
+    return taken;
+}
+static void stored_plans(void) {
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    char *own = fftwf_export_wisdom_to_string(), *end = own ? strchr(own, '\n') : NULL;
+    if (end) { size_t header = (size_t)(end + 1 - own); if (!offer(own, header, FFT_PLANS("avx"))) offer(own, header, FFT_PLANS("sse2")); }
+    free(own);
+}
+
 static void make(int w) {
     size_t bytes = sizeof(fftwf_complex)*(size_t)spec[w].n;
     fftwf_complex *a = ft8_alloc(bytes), *b = ft8_alloc(bytes);
     pthread_mutex_lock(&planner);
+    stored_plans();
     plan[w] = fftwf_plan_dft_1d(spec[w].n, a, b, spec[w].sign, FFTW_ESTIMATE | FFTW_PRESERVE_INPUT);
     pthread_mutex_unlock(&planner);
     ft8_free(a); ft8_free(b);
