@@ -14,9 +14,23 @@ loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
 
-**Fixed in 1.2.1:** the decoder could miss even strong signals that start more than 0.4 s early or late, because its
-search left out some frequencies. WSJT-X's search has the same limit. The 54 test recordings now give 14 more messages at depth 2,
-and when they are shifted by up to 0.5 s, 6% more. [How it was found](OPTIMIZATIONS.md#strong-signals-that-were-missed)
+### Why strong signals were missed
+
+It was a real bug, and WSJT-X's own code has it too. The search scores each frequency for signals starting near the normal
+time, then checks only the best 1,000. The normal band has 1,217. A strong signal starting more than 0.4 s off scores very
+badly there, so it could be among the 217 never checked. Since version 1.2.1 all of them are checked:
+
+| Messages in the 54 test recordings | Before | Now |
+|---|---|---|
+| Depth 1 | 343 | 353 |
+| Depth 2 | 403 | 417 |
+| Depth 3 | 415 | 429 |
+| Depth 2, `--extra-deep` | 444 | 458 |
+| Depth 3, `--extra-deep` | 448 | 464 |
+
+Every message found before is still found. [More about it](OPTIMIZATIONS.md#strong-signals-that-were-missed)
+
+### Example and speed
 
 ![Spectrogram of a recording with 23 decoded messages](docs/spectrogram.png)
 
