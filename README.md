@@ -44,7 +44,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 117 ms | 240 ms | 481 ms | – | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 48 ms | 94 ms | 162 ms | 27 ms | 54 ms | 92 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 71 ms | 132 ms | 221 ms | 38 ms | 74 ms | 123 ms |
-| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 17 ms | 37 ms | 74 ms | 10 ms | 23 ms | 45 ms |
+| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 18 ms | 39 ms | 78 ms | 11 ms | 24 ms | 45 ms |
 
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
 54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
@@ -57,7 +57,7 @@ With `--extra-deep`, which finds more messages (in express8c 458 instead of 417 
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 602 ms | 1152 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 185 ms | 319 ms | 110 ms | 179 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 312 ms | 529 ms | 172 ms | 290 ms |
-| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 89 ms | 170 ms | 53 ms | 98 ms |
+| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 91 ms | 176 ms | 53 ms | 99 ms |
 
 | Program | Does |
 |---|---|
