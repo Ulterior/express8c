@@ -2,8 +2,7 @@
 # Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE.
 # build_linux.sh — build the FT8 decoder and encoder.
 #
-#   sudo apt-get install gcc                   (Debian, Ubuntu)
-#   git submodule update --init
+#   sudo apt-get install gcc git               (Debian, Ubuntu)
 #   ./build_linux.sh
 #
 # Builds express8c_decode_c and express8c_encode.

@@ -5,13 +5,12 @@
 # supported (the code uses C99 complex numbers and gcc extensions).
 #
 #   In an MSYS2 UCRT64 shell
-#       pacman -S mingw-w64-ucrt-x86_64-gcc
+#       pacman -S mingw-w64-ucrt-x86_64-gcc git
 #   in an MSYS2 MINGW64 shell
-#       pacman -S mingw-w64-x86_64-gcc
+#       pacman -S mingw-w64-x86_64-gcc git
 #   or cross-compiling on Linux
-#       sudo apt-get install gcc-mingw-w64-x86-64
+#       sudo apt-get install gcc-mingw-w64-x86-64 git
 #   and then
-#       git submodule update --init
 #       ./build_windows.sh
 #
 # Builds express8c_decode_c.exe and express8c_encode.exe. They are

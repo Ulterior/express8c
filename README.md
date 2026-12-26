@@ -45,7 +45,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 
 ```sh
 sudo apt-get install gcc git
-git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+git clone -b esp32 https://github.com/Ulterior/express8c
 cd express8c
 ./build_linux.sh
 ./express8c_decode_c wavs/240822_182015.wav 2
@@ -73,13 +73,12 @@ which is faster and finds less. To find the most, add [`--extra-deep`](#--extra-
 
 ```sh
 sudo apt-get install gcc git
-git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+git clone -b esp32 https://github.com/Ulterior/express8c
 cd express8c
 ./build_linux.sh
 ```
 
-`--recursive` also gets the FFT library, [PFFFT](https://github.com/marton78/pffft). If you left it out, run
-`git submodule update --init`.
+The first build also fetches the FFT library, [PFFFT](https://github.com/marton78/pffft), into `third_party/`.
 
 ### Windows
 
@@ -87,7 +86,7 @@ Install [MSYS2](https://www.msys2.org), open its UCRT64 shell and run:
 
 ```sh
 pacman -S mingw-w64-ucrt-x86_64-gcc git
-git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+git clone -b esp32 https://github.com/Ulterior/express8c
 cd express8c
 ./build_windows.sh
 ```
@@ -405,7 +404,8 @@ This puts the messages at 1000 and 1100 Hz.
 
 ## Use in another program
 
-Compile `csrc/*.c`, `decode_ft8.c` and two files of PFFFT into your program, with the options below.
+Run a build script once, which fetches PFFFT. Then compile `csrc/*.c`, `decode_ft8.c` and two files of PFFFT into your
+program, with the options below.
 
 This complete program decodes a 12 kHz mono WAV file with a plain 44-byte header:
 
@@ -536,7 +536,7 @@ fields, option names, exit codes and the settings of the spectrogram.
 | `file ... already exists, not overwriting` | Delete the file or choose another name. |
 | `unknown option`, `could not match option` | Check the option's spelling, and put the message in quotes. |
 | `cannot encode message` | Shorten the message or use a standard form ([Messages](#messages)). |
-| `PFFFT is missing` | Run `git submodule update --init` ([Build](#build)). |
+| `cannot fetch PFFFT` | The first build needs git and an internet connection ([Build](#build)). |
 
 ## License and credits
 

@@ -1,4 +1,5 @@
 build/
+third_party/
 build_win/
 express8c_decode_c
 express8c_encode

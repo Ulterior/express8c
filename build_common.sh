@@ -2,10 +2,16 @@
 # build_common.sh — the compile and link steps shared by build_linux.sh and
 # build_windows.sh, which set CC, CF, LIBS and OBJ and then source this file.
 
-# the FFT library, a submodule: single precision, plain C
+# the FFT library: single precision, plain C. The first build fetches this version of it.
 PFFFT=third_party/pffft
+PFFFT_URL=https://github.com/marton78/pffft
+PFFFT_VERSION=c136dfb36314058c8e2fcbca5cd5a113b083ea26
+if [ ! -f "$PFFFT/src/pffft.c" ]; then
+    echo "fetching PFFFT into $PFFFT"
+    git clone -q "$PFFFT_URL" "$PFFFT" && git -C "$PFFFT" checkout -q "$PFFFT_VERSION" || {
+        echo "cannot fetch PFFFT: it needs git and a connection to $PFFFT_URL" >&2; exit 1; }
+fi
 CF="$CF -I$PFFFT/include/pffft -DPFFFT_STATIC_DEFINE -DPFFFT_SIMD_DISABLE -DPFFFT_COMMON_NO_DOUBLE"
-[ -f "$PFFFT/src/pffft.c" ] || { echo "PFFFT is missing: git submodule update --init" >&2; exit 1; }
 
 DECODER="decode_main decode_ft8 spectrogram"
 ENCODER="encode_main encode_ft8 gen_ft8_wrapper options wav_write decode_ft8"

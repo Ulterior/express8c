@@ -54,5 +54,5 @@ Libraries
 ---------
 
 The programs use PFFFT (https://github.com/marton78/pffft) by Julien Pommier, Hayati Ayguen and
-Dario Mambro, which is based on FFTPACK. It is not part of this repository but a submodule in
-third_party/pffft; its license is in the file LICENSE.txt there. The programs contain a copy of it.
+Dario Mambro, which is based on FFTPACK. It is not part of this repository: the build
+scripts fetch it into third_party/pffft, and its license is in the file LICENSE.txt there. The programs contain a copy of it.
