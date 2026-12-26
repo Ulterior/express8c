@@ -23,7 +23,8 @@ load them takes about 0.2 ms.
 - Averages over the 54 recordings, 1 thread, decoding only: depth 1 16.7 to 13.9 ms, depth 2 32.6 to 28.5 ms, depth 3 68.7 to
   62.2 ms, depth 2 with `--extra-deep` 77.3 to 69.1 ms, depth 3 142.8 to 130.2 ms.
 - The output for the 54 recordings is identical to that of 1.1.2, byte for byte, in these five settings.
-- The plans have the same steps for AVX and SSE2, so the results are the same on a processor without AVX.
+- The plans have the same steps for AVX, SSE2 and, since 1.1.4, NEON, the vector unit of ARM processors, so the results are
+  the same on all of them.
 - If FFTW lacks one of the routines, it refuses the stored plans and makes its own as before. The output is the same.
 - FFTW in the Windows release now uses AVX, too. Before, it had only SSE2, which takes 1.6 times as long.
 - The times are from an Intel Xeon. On another processor a different plan might be faster still.

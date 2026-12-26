@@ -54,4 +54,4 @@ Libraries
 ---------
 
 The programs use FFTW (https://www.fftw.org), which is under the GNU General Public
-License, version 2 or later. The Windows programs contain a copy of it.
+License, version 2 or later. The Windows and Raspberry Pi programs contain a copy of it.

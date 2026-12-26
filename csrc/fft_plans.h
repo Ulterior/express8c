@@ -2,7 +2,7 @@
 /* fft_plans.h -- the fastest FFTW plans for the lengths in fft.c, found once with FFTW_PATIENT, in the text form
  * that FFTW calls wisdom. Searching takes FFTW from seconds to minutes; reading these takes a fraction of a millisecond.
  *
- * SIMD is "avx" or "sse2". The steps are the same for both, so the results are the same on every processor.
+ * SIMD is "avx", "sse2" or, for ARM, "neon". The steps are the same for all three, so the results are the same on every processor.
  * If a length in fft.c changes, FFTW does not find it here and makes a plan of its own. */
 #ifndef FT8_FFT_PLANS_H
 #define FT8_FFT_PLANS_H

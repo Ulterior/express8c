@@ -12,6 +12,7 @@
 #                   At run time FT8_NTHREADS=1..N selects fewer.
 #   CC, CFLAGS      compiler and optimisation flags (default gcc, -O3)
 #   FFTW_DIR        an FFTW outside the system paths, with include/ and lib/
+#   LDFLAGS         linker flags, for example -static
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,7 +20,7 @@ CC="${CC:-gcc}"
 FT8_THREADS="${FT8_THREADS:-4}"
 OBJ=build
 CF="-DFT8_THREADS=$FT8_THREADS -std=gnu17 -ffp-contract=off -Wno-psabi ${CFLAGS:--O3 -fomit-frame-pointer}"
-LIBS="-lfftw3f -lm -lpthread"
+LIBS="-lfftw3f -lm -lpthread ${LDFLAGS:-}"
 if [ -n "${FFTW_DIR:-}" ]; then
     CF="$CF -I$FFTW_DIR/include"
     LIBS="-L$FFTW_DIR/lib $LIBS"

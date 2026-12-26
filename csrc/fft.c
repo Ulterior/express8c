@@ -34,7 +34,8 @@ static void stored_plans(void) {
     if (done) return;
     done = 1;
     char *own = fftwf_export_wisdom_to_string(), *end = own ? strchr(own, '\n') : NULL;
-    if (end) { size_t header = (size_t)(end + 1 - own); if (!offer(own, header, FFT_PLANS("avx"))) offer(own, header, FFT_PLANS("sse2")); }
+    static const char *const plans[] = {FFT_PLANS("avx"), FFT_PLANS("sse2"), FFT_PLANS("neon")};      /* the best first */
+    for (size_t i = 0; end && i < sizeof plans/sizeof *plans && !offer(own, (size_t)(end + 1 - own), plans[i]); i++) {}
     free(own);
 }
 

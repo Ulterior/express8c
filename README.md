@@ -1,14 +1,15 @@
 # express8c: FT8 decoder and encoder in C
 
 express8c decodes 15-second FT8 recordings and makes FT8 test signals. The decoder
-is a C port of the WSJT-X FT8 decoder. It runs on Linux and Windows and needs only
+is a C port of the WSJT-X FT8 decoder. It runs on Linux, Windows and the Raspberry Pi and needs only
 FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
 it was made fast.
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
 loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
-1.1.3 finds the same as 1.1.2 and is 9 to 17% faster.
+1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds a ready-made program for the
+[Raspberry Pi](#raspberry-pi).
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
@@ -89,6 +90,23 @@ sudo apt-get install gcc libfftw3-dev
 
 Tested with gcc 11, 13 and 14, and with clang.
 
+### Raspberry Pi
+
+It needs a 64-bit Raspberry Pi OS; `uname -m` must print `aarch64`. The
+[release](https://github.com/Ulterior/express8c/releases) has a package for it, which needs no installation:
+
+```sh
+tar xzf express8c-*-raspberry-pi-arm64.tar.gz
+cd express8c-*-raspberry-pi-arm64
+./express8c_decode_c wavs/240822_182015.wav 2
+```
+
+To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
+and `FFTW_DIR`; `LDFLAGS=-static` makes programs that run on every 64-bit ARM Linux.
+
+In an emulator the ARM decoder prints exactly what the PC prints for the 54 test recordings. It has not been timed on a
+Raspberry Pi yet.
+
 ### Windows
 
 Install [MSYS2](https://www.msys2.org), open its UCRT64 shell and run:
@@ -126,9 +144,10 @@ Set these in the environment of either build script.
 | Variable | Default | Meaning |
 |---|---|---|
 | `FT8_THREADS` | 4 | Most threads the decoder can use, and how many it uses by default. `1` builds without threading. |
-| `CC` | `gcc` | Compiler. When cross-compiling: `x86_64-w64-mingw32-gcc`. |
+| `CC` | `gcc` | Compiler. When cross-compiling: `x86_64-w64-mingw32-gcc` for Windows, `aarch64-linux-gnu-gcc` for the Raspberry Pi. |
 | `CFLAGS` | `-O3 -fomit-frame-pointer` | Optimisation flags |
 | `FFTW_DIR` | system FFTW | Folder with FFTW's `include/` and `lib/` |
+| `LDFLAGS` | none | Linux only: linker flags, for example `-static` |
 
 ```sh
 FT8_THREADS=8 ./build_linux.sh
