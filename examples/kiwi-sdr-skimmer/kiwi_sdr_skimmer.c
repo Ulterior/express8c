@@ -63,15 +63,16 @@ static void decode(job *j) {
     const time_t start = (time_t)j->info.utc;
     const struct tm utc = *gmtime(&start);          /* only this thread uses it */
     if (D.save_dir) save(j, &utc);
-    const double t0 = seconds();
-    if (decode_ft8(&p, &out) != 0) { fprintf(stderr, "decoding failed\n"); return; }
-    fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm  %zu message%s in %.2f s", utc.tm_hour, utc.tm_min, utc.tm_sec,
-            j->info.receiver, j->info.level_dbm, out.cnt, out.cnt == 1 ? "" : "s", seconds() - t0);
+    fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm", utc.tm_hour, utc.tm_min, utc.tm_sec, j->info.receiver, j->info.level_dbm);
     if (j->info.coverage < 0.995) fprintf(stderr, "  (%.0f%% of the slot received)", 100*j->info.coverage);
     fputc('\n', stderr);
+    const double t0 = seconds();
+    if (decode_ft8(&p, &out) != 0) { fprintf(stderr, "decoding failed\n"); return; }
+    const double took = seconds() - t0;
     for (size_t i = 0; i < out.cnt; i++)
         printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, found[i].snr, found[i].dr, found[i].freq, found[i].decoded);
     fflush(stdout);
+    fprintf(stderr, "%zu message%s, decoded in %.2f s\n", out.cnt, out.cnt == 1 ? "" : "s", took);
 }
 
 static void *decoder(void *arg) {

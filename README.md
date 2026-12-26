@@ -477,13 +477,14 @@ The output looks like this, here from a test server that plays recordings:
 ```
 connecting to 127.0.0.1:18201, chosen at random
 receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
----- 12:02:30 UTC  127.0.0.1:18201  -80 dBm  6 messages in 0.03 s
+---- 12:02:30 UTC  127.0.0.1:18201  -80 dBm
 120230    1   0.6   941 ~  CQ OD5ZZ KM74
 120230   -1   1.0  1717 ~  SB0M IK8HEQ 73
 120230   -3   0.9  2714 ~  AH6T IU8DON JM78
 120230   -4   0.3   517 ~  Z37CXY A2NEW R-13
 120230  -22   0.9  1276 ~  YO9BZK EA6ABR R-13
 120230  -17   1.0  2011 ~  RD4AAK EA1FAW 73
+6 messages, decoded in 0.03 s
 ```
 
 The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. The
