@@ -38,10 +38,11 @@ static struct {
     kiwi_config cfg; kiwi_slot_fn fn;
     receiver now, given; int has_given;    /* the one in use, and the one from the command line */
     int other_port_tried, redirects;
-    receiver *list; int nlist, *order, next, tried, any_audio;
+    receiver *list; int nlist, *order, next, tried, picked, any_audio;
     kiwi_state state; int greeted;
     ws_client ws;
     int64_t retry_at, connect_at, audio_at, keepalive_at, backoff;      /* ms */
+    double offset_khz, range_khz;          /* a converter in front of the receiver; its highest frequency */
     double sample_rate; int step_index, last_sample;
     int anchored; double anchor; int64_t nsamples;                      /* timing */
     double least_late; int64_t window_at;
@@ -155,7 +156,7 @@ static int pick_next(void) {
     while (K.next < K.nlist) {
         const receiver *r = &K.list[K.order[K.next++]];
         if (K.has_given && same(r, &K.given)) continue;
-        use(r); K.tried++;
+        use(r); K.tried++; K.picked = 1;
         return 0;
     }
     return -1;
@@ -179,7 +180,7 @@ static void failed(int64_t ms, const char *fmt, ...) {
     /* an address without a port can mean the KiwiSDR's own port as well */
     if (ms == 0 && !K.ws.unknown_host && K.state == CONNECTING && K.now.no_port && !K.other_port_tried && K.now.port != KIWI_PORT) {
         K.other_port_tried = 1; K.now.port = KIWI_PORT;
-        say("%s: %s", from, why);
+        say("error: %s: %s", from, why);
         retry_after(KIWI_MOVE_ON_MS);
         return;
     }
@@ -187,18 +188,18 @@ static void failed(int64_t ms, const char *fmt, ...) {
     if (K.nlist) {
         close_slot();
         int64_t wait = KIWI_MOVE_ON_MS;
-        say("%s: %s", from, why);
+        say("error: %s: %s", from, why);
         if (pick_next() != 0) {
             if (!K.any_audio) { wait = KIWI_PASS_MS; say("none of the %d receivers gave audio, starting again in %d s", K.tried, KIWI_PASS_MS/MS_PER_S); }
             first_of_list();
         }
         retry_after(wait);
     } else if (ms < 0) {
-        say("%s: %s", from, why);
+        say("error: %s: %s", from, why);
         K.state = STOPPED;
     } else {
         if (ms == 0) { ms = K.backoff; K.backoff = K.backoff*2 > KIWI_BACKOFF_MAX_MS ? KIWI_BACKOFF_MAX_MS : K.backoff*2; }
-        say("%s: %s; trying again in %d s", from, why, (int)(ms/MS_PER_S));
+        say("error: %s: %s; trying again in %d s", from, why, (int)(ms/MS_PER_S));
         use(&K.given);
         retry_after(ms);
     }
@@ -221,11 +222,13 @@ static void redirected(const char *to) {
 
 static void connect_now(void) {
     char path[KIWI_NAME_LEN];
+    K.offset_khz = 0; K.range_khz = KIWI_RANGE_DEFAULT;
     K.sample_rate = 0; K.step_index = K.last_sample = 0; K.anchored = 0; K.greeted = 0;
     K.state = CONNECTING;
     K.connect_at = K.audio_at = K.keepalive_at = now_ms();
     snprintf(path, sizeof path, "/%lld/SND", (long long)time(NULL));        /* only has to be new each time */
-    say("connecting to %s", label(&K.now));
+    say("connecting to %s%s", label(&K.now), K.picked ? ", chosen at random" : "");
+    K.picked = 0;
     ws_connect(&K.ws, K.now.host, K.now.port, path);                       /* kiwi_step sees if it failed */
     K.connect_at = now_ms();
 }
@@ -267,22 +270,37 @@ static void percent_decode(char *s) {
     *out = '\0';
 }
 
+static void tune(void) {
+    const double khz = K.cfg.freq_khz - K.offset_khz;
+    if (khz < 0 || khz > K.range_khz) { failed(-1, "it does not receive %.3f kHz", K.cfg.freq_khz); return; }
+    set("SET mod=usb low_cut=%d high_cut=%d freq=%.3f", K.cfg.centre_hz - K.cfg.width_hz/2, K.cfg.centre_hz + K.cfg.width_hz/2, khz);
+}
+
 static void on_setting(const char *name, char *value) {
     if (!strcmp(name, "audio_rate")) set("SET AR OK in=%d out=44100", atoi(value));
     else if (!strcmp(name, "sample_rate")) {
         K.sample_rate = atof(value);
+        if (fabs(K.sample_rate - FT8_FS) > KIWI_RATE_SPREAD) { failed(-1, "its audio has %.0f samples/s, only %d are supported", K.sample_rate, FT8_FS); return; }
         set("SET squelch=0 max=0");
         set("SET genattn=0");
         set("SET gen=0 mix=-1");
         set("SET ident_user=%s", K.cfg.user);
-        set("SET mod=usb low_cut=%d high_cut=%d freq=%.3f", K.cfg.centre_hz - K.cfg.width_hz/2, K.cfg.centre_hz + K.cfg.width_hz/2, K.cfg.freq_khz);
+        tune();
         set("SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50");
         set("SET compression=0");                                          /* compressing would add noise */
         set("SET keepalive");
         K.keepalive_at = now_ms();
         if (K.state == CONNECTING) { K.state = WAIT_AUDIO; K.audio_at = now_ms(); }
     }
+    else if (!strcmp(name, "bandwidth")) { if (atof(value) > 0) K.range_khz = atof(value)/HZ_PER_KHZ; }
+    else if (!strcmp(name, "freq_offset")) {
+        const int changed = K.offset_khz != atof(value);
+        K.offset_khz = atof(value);
+        if (changed && K.state != CONNECTING) tune();
+    }
     else if (!strcmp(name, "too_busy")) failed(KIWI_BUSY_MS, "all %s places are taken", value);
+    else if (!strcmp(name, "monitor")) failed(KIWI_BUSY_MS, "all places are taken");
+    else if (!strcmp(name, "ip_limit")) failed(-1, "your address has used up its %d minutes for today", atoi(value));
     else if (!strcmp(name, "badp")) refused(atoi(value));
     else if (!strcmp(name, "down")) failed(KIWI_BUSY_MS, "it is switched off");
     else if (!strcmp(name, "redirect")) { percent_decode(value); redirected(value); }

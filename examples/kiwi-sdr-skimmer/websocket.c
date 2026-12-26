@@ -104,7 +104,7 @@ static void try_address(ws_client *w, int error) {
 int ws_connect(ws_client *w, const char *host, int port, const char *path) {
     ws_close(w);
     net_start();
-    w->nin = w->npart = 0; w->redirect = w->unknown_host = 0; w->location[0] = w->reason[0] = '\0';
+    w->nin = w->npart = 0; w->skip = 0; w->leave_out = 0; w->redirect = w->unknown_host = 0; w->location[0] = w->reason[0] = '\0';
     uint8_t key[WS_KEY_BYTES]; char key64[WS_KEY_LEN], service[8];
     random_bytes(key, sizeof key); base64(key, sizeof key, key64);
     snprintf(w->request, sizeof w->request, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -178,13 +178,19 @@ static int answer(ws_client *w) {
 /* pass on the complete messages in the buffer */
 static void messages(ws_client *w, ws_message_fn fn, void *arg) {
     size_t at = 0;
-    while (w->state == WS_OPEN && w->nin - at >= 2) {
+    while (w->state == WS_OPEN) {
+        if (w->skip) {
+            const size_t have = w->nin - at, some = w->skip < have ? (size_t)w->skip : have;
+            at += some; w->skip -= some;
+        }
+        if (w->nin - at < 2) break;
         const uint8_t *f = w->in + at; size_t h = 2; uint64_t n = f[1] & WS_LENGTH;
         const int bytes = n == WS_LENGTH_16 ? 2 : n == WS_LENGTH_64 ? 8 : 0, masked = f[1] & WS_MASKED, op = f[0] & WS_OPCODE;
         if (w->nin - at < h + (size_t)bytes + (masked ? WS_MASK_LEN : 0)) break;
         if (bytes) { n = 0; for (int i = 0; i < bytes; i++) n = n << 8 | f[h++]; }
-        if (n > WS_BUFFER/2) { failed(w, "a message is too long"); return; }
+        if (n > WS_LONGEST) { failed(w, "it sent something that is not a message"); return; }
         if (masked) h += WS_MASK_LEN;                          /* a server must not mask, so this is not undone */
+        if (n > WS_BUFFER/2) { at += h; w->skip = n; w->npart = 0; w->leave_out = !(f[0] & WS_FINAL); continue; }
         if (w->nin - at < h + n) break;
         const uint8_t *data = f + h; at += h + (size_t)n;
         switch (op) {
@@ -192,10 +198,10 @@ static void messages(ws_client *w, ws_message_fn fn, void *arg) {
         case WS_OP_CLOSE: failed(w, "it closed the connection"); return;
         case WS_OP_CONTINUE: case WS_OP_TEXT: case WS_OP_BINARY:
             if (f[0] & WS_FINAL && op != WS_OP_CONTINUE) { fn(data, (size_t)n, arg); break; }
-            if (op != WS_OP_CONTINUE) w->npart = 0;
-            if (w->npart + n > sizeof w->part) { failed(w, "a message is too long"); return; }
-            memcpy(w->part + w->npart, data, (size_t)n); w->npart += (size_t)n;
-            if (f[0] & WS_FINAL) { fn(w->part, w->npart, arg); w->npart = 0; }
+            if (op != WS_OP_CONTINUE) { w->npart = 0; w->leave_out = 0; }
+            if (w->npart + n > sizeof w->part) w->leave_out = 1;
+            if (!w->leave_out) { memcpy(w->part + w->npart, data, (size_t)n); w->npart += (size_t)n; }
+            if (f[0] & WS_FINAL) { if (!w->leave_out) fn(w->part, w->npart, arg); w->npart = 0; w->leave_out = 0; }
             break;
         default: break;
         }

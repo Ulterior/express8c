@@ -104,7 +104,7 @@ It needs a 64-bit Raspberry Pi OS; `uname -m` must print `aarch64`. The
 tar xzf express8c-*-raspberry-pi-arm64.tar.gz
 cd express8c-*-raspberry-pi-arm64
 ./express8c_decode_c wavs/240822_182015.wav 2
-./kiwi-sdr-skimmer 14074
+examples/kiwi-sdr-skimmer/kiwi-sdr-skimmer 14074
 ```
 
 The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
@@ -468,14 +468,14 @@ kiwi-sdr-skimmer [address] [frequency in kHz] [options]
 | `./kiwi-sdr-skimmer sa4bna.hopto.org:8073 18100` | this receiver and frequency |
 | `./kiwi-sdr-skimmer 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
 
-The program is in the main folder of the release packages. The one for the Raspberry Pi needs Raspberry Pi OS 11
-(Bullseye) or newer. On Windows, type `kiwi-sdr-skimmer.exe` instead of `./kiwi-sdr-skimmer`. The build scripts put it
-into `examples/kiwi-sdr-skimmer`.
+The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
+Raspberry Pi needs Raspberry Pi OS 11 (Bullseye) or newer. In the Windows Command Prompt, type `kiwi-sdr-skimmer.exe`
+instead of `./kiwi-sdr-skimmer`.
 
 The output looks like this, here from a test server that plays recordings:
 
 ```
-connecting to 127.0.0.1:18201
+connecting to 127.0.0.1:18201, chosen at random
 receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 ---- 12:02:30 UTC  127.0.0.1:18201  -80 dBm  6 messages in 0.03 s
 120230    1   0.6   941 ~  CQ OD5ZZ KM74
@@ -490,8 +490,8 @@ The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in 
 network adds some tenths of a second to the time offset.
 
 **The list.** `kiwi_receivers.txt`, next to the program, holds 823 receivers. Without an address the program takes them
-in random order. If a receiver is full, does not answer or stops sending, it goes on to the next one; an address you
-give is tried first. You can edit the list: one address per line. Addresses with `https://` are not supported.
+in random order. If a receiver is full, does not answer or stops sending, it prints the error and goes on to another
+one; an address you give is tried first. You can edit the list: one address per line. Addresses with `https://` are not supported.
 
 | Option | Default | Meaning |
 |---|---|---|

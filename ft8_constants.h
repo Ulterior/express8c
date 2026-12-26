@@ -924,7 +924,10 @@
 #define KIWI_REDIRECT_MS   2000
 #define KIWI_MOVE_ON_MS    1000     /* before the next receiver of the list    */
 #define KIWI_PASS_MS      60000     /* before the list is tried again          */
-#define KIWI_MAX_REDIRECTS    3
+#define KIWI_MAX_REDIRECTS    6
+#define KIWI_RATE_SPREAD    100     /* samples/s; other rates than FT8_FS are not supported */
+#define KIWI_RANGE_DEFAULT 30000.0  /* kHz, highest frequency of a receiver    */
+#define HZ_PER_KHZ         1000
 /* when audio arrives, against the number of samples; s */
 #define KIWI_GAP_S          1.0     /* all of a window later than this: audio is missing ... */
 #define KIWI_DRIFT_S      0.010     /*   ... or than this: the receiver's clock is slow */
@@ -952,7 +955,8 @@
 /* WebSocket, RFC 6455 */
 #define WS_KEY_BYTES         16
 #define WS_KEY_LEN           25     /* in base 64, with the final NUL          */
-#define WS_BUFFER         65536
+#define WS_BUFFER         65536     /* longer messages, such as a receiver's settings, are left out ... */
+#define WS_LONGEST     (1 << 26)    /*   ... up to this size                   */
 #define WS_SEND_MAX        1024
 #define WS_FINAL           0x80     /* first byte of a frame: last of its message */
 #define WS_OPCODE          0x0f
