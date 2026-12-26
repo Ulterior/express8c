@@ -26,12 +26,20 @@ Version 1.3 finds more at depth 2 and 3, with and without `--extra-deep`. Depth 
   try or from depth 3 has to explain the recording better than chance, as with the tracker before. That halves the false
   decodes and costs less than 0.1% of the messages.
 
-| | 54 recordings, 1.2.1 | Now | Shifted, 1.2.1 | Now | 1 thread, 1.2.1 | Now |
-|---|---|---|---|---|---|---|
-| Depth 2 | 417 | 430 | 5377 | 5577 | 30 ms | 36 ms |
-| Depth 3 | 429 | 447 | 5560 | 5820 | 66 ms | 87 ms |
-| Depth 2, `--extra-deep` | 458 | 481 | 5888 | 6226 | 73 ms | 95 ms |
-| Depth 3, `--extra-deep` | 464 | 494 | 5992 | 6365 | 143 ms | 146 ms |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 |
+|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 |
+| Depth 3 | 415 | 429 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 |
+
+| | Shifted, 1.2.1 | 1.3.0 | 1 thread, 1.2.1 | 1.3.0 |
+|---|---|---|---|---|
+| Depth 2 | 5377 | 5577 | 30 ms | 36 ms |
+| Depth 3 | 5560 | 5820 | 66 ms | 87 ms |
+| Depth 2, `--extra-deep` | 5888 | 6226 | 73 ms | 95 ms |
+| Depth 3, `--extra-deep` | 5992 | 6365 | 143 ms | 146 ms |
 
 - Shifted: the sum over the 54 recordings at 13 time shifts between -0.125 and 0.5 s. In all of them, depth 3 and `--extra-deep` find
   every message of depth 2, and depth 2 every message of depth 2 in 1.2.1.
@@ -64,13 +72,15 @@ messages, and even signals of +16 dB could be missing.
   be among the 217 that were left out, although its second value was the best of all.
 - Now all frequencies count. The limit is from WSJT-X: `MAXPRECAND` in its `sync8`, still there in version 3.0.2.
 
-| 54 recordings | Messages before | Now | Shifted, before | Now | Time |
-|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 4999 | 5268 | +4% |
-| Depth 2 | 403 | 417 | 5823 | 6180 | +4% |
-| Depth 3 | 415 | 429 | 6040 | 6387 | +5% |
-| Depth 2, `--extra-deep` | 444 | 458 | 6377 | 6751 | +5% |
-| Depth 3, `--extra-deep` | 448 | 464 | 6483 | 6869 | +5% |
+The messages in the 54 recordings are in the [table above](#keep-everything-and-a-second-try), 1.2.0 against 1.2.1.
+
+| | Shifted, 1.2.0 | 1.2.1 | Time |
+|---|---|---|---|
+| Depth 1 | 4999 | 5268 | +4% |
+| Depth 2 | 5823 | 6180 | +4% |
+| Depth 3 | 6040 | 6387 | +5% |
+| Depth 2, `--extra-deep` | 6377 | 6751 | +5% |
+| Depth 3, `--extra-deep` | 6483 | 6869 | +5% |
 
 - Shifted: the sum over 15 shifts between -0.125 and 1.5 s. Nothing is lost in the recordings as they are. In the shifted ones 7 to 12
   messages are lost for 277 to 393 gained; they are close to the limit.

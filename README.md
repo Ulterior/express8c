@@ -10,15 +10,16 @@ it was made fast.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
-[`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Messages in the 54 test recordings:
+[`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
+[misses strong signals](#why-strong-signals-were-missed).
 
-| | 1.2.1 | 1.3 |
-|---|---|---|
-| Depth 1 | 353 | 353 |
-| Depth 2 | 417 | 430 |
-| Depth 3 | 429 | 447 |
-| Depth 2, `--extra-deep` | 458 | 481 |
-| Depth 3, `--extra-deep` | 464 | 494 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 |
+|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 |
+| Depth 3 | 415 | 429 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 |
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
@@ -49,17 +50,8 @@ to them. With fading the gain is smaller, 1.1 to 1.4 dB.
 
 It was a real bug, and WSJT-X's own code has it too. The search scores each frequency for signals starting near the normal
 time, then checks only the best 1,000. The normal band has 1,217. A strong signal starting more than 0.4 s off scores very
-badly there, so it could be among the 217 never checked. Since version 1.2.1 all of them are checked:
-
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 |
-|---|---|---|
-| Depth 1 | 343 | 353 |
-| Depth 2 | 403 | 417 |
-| Depth 3 | 415 | 429 |
-| Depth 2, `--extra-deep` | 444 | 458 |
-| Depth 3, `--extra-deep` | 448 | 464 |
-
-Every message found before is still found. [More about it](OPTIMIZATIONS.md#strong-signals-that-were-missed)
+badly there, so it could be among the 217 never checked. Since version 1.2.1 all of them are checked.
+That found 10 to 16 more messages in the 54 test recordings and lost none. [More about it](OPTIMIZATIONS.md#strong-signals-that-were-missed)
 
 ### Example and speed
 
