@@ -1,10 +1,17 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
-/* raspberrypi_kiwi.c -- decode FT8 live from a KiwiSDR receiver on the internet and print the messages.
+/* kiwi_sdr_skimmer.c -- decode FT8 live from a KiwiSDR receiver on the internet and print the messages.
  *
- *   raspberrypi-kiwi [address] [frequency in kHz] [options]
+ *   kiwi-sdr-skimmer [address] [frequency in kHz] [options]
  *
  * The main thread looks after the network. A second thread decodes, and keeps one decode context for all slots,
  * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr. */
+#ifdef _WIN32               /* first, because it uses some names of ft8_constants.h itself */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef RGB
+#else
+#include <unistd.h>
+#endif
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -12,7 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 #include "../../csrc/pool.h"
 #include "../../decode_ft8.h"
 #include "../../ft8_constants.h"
@@ -27,7 +33,7 @@ static struct {
 } D = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .depth = KIWI_DEPTH_DEFAULT};
 
 static volatile sig_atomic_t interrupted;
-static void on_signal(int s) { (void)s; interrupted = 1; }
+static void on_signal(int s) { signal(s, SIG_DFL); interrupted = 1; }     /* a second Ctrl+C ends it at once */
 
 static double seconds(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -54,8 +60,8 @@ static void decode(job *j) {
     p.ndepth = D.depth; p.extra_deep = D.extra_deep;
     p.nfa = BAND_LOW; p.nfb = BAND_HIGH;
 
-    struct tm utc; time_t start = (time_t)j->info.utc;
-    gmtime_r(&start, &utc);
+    const time_t start = (time_t)j->info.utc;
+    const struct tm utc = *gmtime(&start);          /* only this thread uses it */
     if (D.save_dir) save(j, &utc);
     const double t0 = seconds();
     if (decode_ft8(&p, &out) != 0) { fprintf(stderr, "decoding failed\n"); return; }
@@ -101,6 +107,18 @@ static void on_slot(const int16_t samples[NMAX], const kiwi_slot *slot) {
     pthread_mutex_unlock(&D.lock);
 }
 
+/* the path of this program, "" if unknown */
+static void own_path(char path[PATH_LEN]) {
+#ifdef _WIN32
+    DWORD len = GetModuleFileNameA(NULL, path, PATH_LEN);
+    path[len < PATH_LEN ? len : 0] = '\0';
+    for (char *p = path; *p; p++) if (*p == '\\') *p = '/';
+#else
+    ssize_t len = readlink("/proc/self/exe", path, PATH_LEN - 1);
+    path[len > 0 ? len : 0] = '\0';
+#endif
+}
+
 /* the list is next to the program, or in its folder in the sources */
 static int load_list(const char *argv_list) {
     if (argv_list) {
@@ -110,8 +128,7 @@ static int load_list(const char *argv_list) {
     }
     static const char *const place[] = {KIWI_LIST_FILE, KIWI_LIST_SOURCE};
     char path[PATH_LEN];
-    ssize_t len = readlink("/proc/self/exe", path, sizeof path - 1);
-    path[len > 0 ? len : 0] = '\0';
+    own_path(path);
     char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
     for (size_t i = 0; i < sizeof place/sizeof *place; i++) {
@@ -161,9 +178,8 @@ int main(int argc, char **argv) {
     if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
     if (load_list(list) < 0) return EXIT_BAD_INPUT;
 
-    struct sigaction act = {.sa_handler = on_signal, .sa_flags = (int)SA_RESETHAND};    /* a second Ctrl+C ends it at once */
-    sigaction(SIGINT, &act, NULL);
-    sigaction(SIGTERM, &act, NULL);
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
     if (kiwi_start(&cfg, on_slot) != 0) { kiwi_stop(); return EXIT_USAGE; }
 
     pthread_t thread;

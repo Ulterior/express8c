@@ -6,7 +6,7 @@
  *   3  decoder settings        7  command line, files and exit codes
  *   4  implementation limits   8  spectrogram and PNG
  *                              9  mathematics
- *                             10  KiwiSDR example, in examples/raspberrypi-kiwi
+ *                             10  KiwiSDR example, in examples/kiwi-sdr-skimmer
  *
  * These are #defines, so that they can be used as array bounds and in either
  * integer or floating-point arithmetic. Changing a value in groups 1, 2, 5 or 6
@@ -870,7 +870,7 @@
 #define BITS_BYTES     0x0101010101010101ULL
 #define BITS_LOW_HALF  0x00000000FFFFFFFFULL    /* start of a 64x64 bit transposition */
 
-/* ==== 10  KiwiSDR example, in examples/raspberrypi-kiwi ==================== */
+/* ==== 10  KiwiSDR example, in examples/kiwi-sdr-skimmer =================== */
 
 /* command line */
 #define KIWI_OPT_DEPTH     "--depth"
@@ -890,7 +890,7 @@
 #define KIWI_PASSBAND_MAX   6000    /* half the sample rate                    */
 #define KIWI_USER_DEFAULT  "express8c"  /* shown in the receiver's list of users */
 #define KIWI_LIST_FILE     "kiwi_receivers.txt"                 /* next to the program ... */
-#define KIWI_LIST_SOURCE   "examples/raspberrypi-kiwi/" KIWI_LIST_FILE  /*   ... or here */
+#define KIWI_LIST_SOURCE   "examples/kiwi-sdr-skimmer/" KIWI_LIST_FILE  /*   ... or here */
 #define KIWI_SAVE_NAME     "/%y%m%d_%H%M%S" EXT_WAV   /* start of the slot, UTC */
 #define KIWI_DEPTH_DEFAULT DEPTH_DEEP
 #define KIWI_ROW           "%02d%02d%02d %4d %5.1f %5.0f ~  %s\n"  /* as in WSJT-X */

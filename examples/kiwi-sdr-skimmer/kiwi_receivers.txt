@@ -1,4 +1,4 @@
-# KiwiSDR receivers for raspberrypi-kiwi, one address per line, as in the browser; # starts a comment.
+# KiwiSDR receivers for kiwi-sdr-skimmer, one address per line, as in the browser; # starts a comment.
 # Without an address on the command line, or when a receiver fails, the program goes on to another one
 # from here, in random order. Receivers with https:// are not supported.
 http://107.132.73.183:8073

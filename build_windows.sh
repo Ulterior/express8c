@@ -64,3 +64,4 @@ fi
 build_all .exe
 echo
 echo "  express8c_decode_c.exe wavs\\240822_182015.wav 2"
+echo "  examples\\kiwi-sdr-skimmer\\kiwi-sdr-skimmer.exe 14074"

@@ -1,18 +1,72 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
 /* websocket.c -- see websocket.h. */
+#ifdef _WIN32               /* first, because it uses some names of ft8_constants.h itself */
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef RGB
+#endif
 #include <errno.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
 #include <time.h>
-#include <unistd.h>
 #include "websocket.h"
+
+/* ---- the differences between Windows and other systems ---- */
+#ifdef _WIN32
+typedef int count_t;
+#define NO_SIGNAL    0
+#define close_socket closesocket
+static int net_error(void) { return WSAGetLastError(); }
+static int again(int e) { return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS || e == WSAEINTR; }
+/* in English, not in the language of the system */
+static const char *net_text(int e) {
+    static char other[HTTP_LINE_LEN];
+    switch (e) {
+    case WSAECONNREFUSED: return "Connection refused";
+    case WSAETIMEDOUT: return "Connection timed out";
+    case WSAEHOSTUNREACH: return "No route to host";
+    case WSAENETUNREACH: return "Network is unreachable";
+    case WSAECONNRESET: case WSAECONNABORTED: return "Connection reset by peer";
+    default: snprintf(other, sizeof other, "Windows error %d", e); return other;
+    }
+}
+static const char *lookup_text(int e) { (void)e; return "Name not found, or no network"; }
+static intptr_t open_socket(const struct addrinfo *a) {
+    SOCKET s = socket(a->ai_family, a->ai_socktype, a->ai_protocol); u_long on = 1;
+    if (s == INVALID_SOCKET) return -1;
+    ioctlsocket(s, FIONBIO, &on);
+    return (intptr_t)s;
+}
+static int ready(intptr_t s, int writing, int ms) {
+    fd_set set, bad; FD_ZERO(&set); FD_ZERO(&bad); FD_SET((SOCKET)s, &set); FD_SET((SOCKET)s, &bad);
+    struct timeval t = {ms/MS_PER_S, ms % MS_PER_S*MS_PER_S};
+    return select(0, writing ? NULL : &set, writing ? &set : NULL, &bad, &t) > 0;     /* bad: could not connect */
+}
+static void net_start(void) { static int done; WSADATA d; if (!done) done = WSAStartup(MAKEWORD(2, 2), &d) == 0; }
+#else
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef ssize_t count_t;
+#define NO_SIGNAL    MSG_NOSIGNAL
+#define close_socket close
+static int net_error(void) { return errno; }
+static int again(int e) { return e == EAGAIN || e == EINPROGRESS || e == EINTR; }
+static const char *net_text(int e) { return strerror(e); }
+static const char *lookup_text(int e) { return gai_strerror(e); }
+static intptr_t open_socket(const struct addrinfo *a) { return socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC | SOCK_NONBLOCK, a->ai_protocol); }
+static int ready(intptr_t s, int writing, int ms) {
+    struct pollfd p = {.fd = (int)s, .events = writing ? POLLOUT : POLLIN};
+    return poll(&p, 1, ms) > 0;
+}
+static void net_start(void) {}
+#endif
+/* ---- */
 
 static void failed(ws_client *w, const char *fmt, ...) {
     char why[KIWI_REASON_LEN];
@@ -37,18 +91,19 @@ static void base64(const uint8_t *in, size_t n, char *out) {
 
 /* connect to the next address of the host that lets us try */
 static void try_address(ws_client *w, int error) {
-    if (w->fd >= 0) { close(w->fd); w->fd = -1; }
+    if (w->fd >= 0) { close_socket(w->fd); w->fd = -1; }
     for (; w->at; w->at = w->at->ai_next) {
-        w->fd = socket(w->at->ai_family, w->at->ai_socktype | SOCK_CLOEXEC | SOCK_NONBLOCK, w->at->ai_protocol);
-        if (w->fd < 0) { error = errno; continue; }
-        if (connect(w->fd, w->at->ai_addr, w->at->ai_addrlen) == 0 || errno == EINPROGRESS) { w->state = WS_CONNECTING; return; }
-        error = errno; close(w->fd); w->fd = -1;
+        w->fd = open_socket(w->at);
+        if (w->fd < 0) { error = net_error(); continue; }
+        if (connect(w->fd, w->at->ai_addr, w->at->ai_addrlen) == 0 || again(net_error())) { w->state = WS_CONNECTING; return; }
+        error = net_error(); close_socket(w->fd); w->fd = -1;
     }
-    failed(w, "cannot connect: %s", strerror(error));
+    failed(w, "cannot connect: %s", net_text(error));
 }
 
 int ws_connect(ws_client *w, const char *host, int port, const char *path) {
     ws_close(w);
+    net_start();
     w->nin = w->npart = 0; w->redirect = w->unknown_host = 0; w->location[0] = w->reason[0] = '\0';
     uint8_t key[WS_KEY_BYTES]; char key64[WS_KEY_LEN], service[8];
     random_bytes(key, sizeof key); base64(key, sizeof key, key64);
@@ -58,14 +113,14 @@ int ws_connect(ws_client *w, const char *host, int port, const char *path) {
     w->state = WS_CONNECTING;
     struct addrinfo want = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
     int rc = getaddrinfo(host, service, &want, &w->found);
-    if (rc != 0) { w->found = NULL; w->unknown_host = 1; failed(w, "cannot look up the name: %s", gai_strerror(rc)); return -1; }
+    if (rc != 0) { w->found = NULL; w->unknown_host = 1; failed(w, "cannot look up the name: %s", lookup_text(rc)); return -1; }
     w->at = w->found;
     try_address(w, 0);
     return w->state == WS_CLOSED ? -1 : 0;
 }
 
 void ws_close(ws_client *w) {
-    if (w->state != WS_CLOSED && w->fd >= 0) close(w->fd);
+    if (w->state != WS_CLOSED && w->fd >= 0) close_socket(w->fd);
     if (w->state != WS_CLOSED && w->found) freeaddrinfo(w->found);
     w->found = w->at = NULL; w->fd = -1; w->state = WS_CLOSED;
 }
@@ -73,9 +128,9 @@ void ws_close(ws_client *w) {
 /* The little that is sent, some short commands a second, always fits into the socket's buffer; if not, the
  * connection is broken. */
 static int put(ws_client *w, const void *data, size_t n) {
-    ssize_t sent = send(w->fd, data, n, MSG_NOSIGNAL);
-    if (sent == (ssize_t)n) return 0;
-    failed(w, "cannot send: %s", sent < 0 ? strerror(errno) : "the connection is blocked");
+    count_t sent = send(w->fd, data, n, NO_SIGNAL);
+    if (sent == (count_t)n) return 0;
+    failed(w, "cannot send: %s", sent < 0 ? net_text(net_error()) : "the connection is blocked");
     return -1;
 }
 static int put_frame(ws_client *w, int opcode, const void *data, size_t n) {
@@ -154,19 +209,20 @@ void ws_step(ws_client *w, int timeout_ms, ws_message_fn fn, void *arg) {
         nanosleep(&t, NULL);
         return;
     }
-    struct pollfd p = {.fd = w->fd, .events = w->state == WS_CONNECTING ? POLLOUT : POLLIN};
-    if (poll(&p, 1, timeout_ms) <= 0) return;
+    if (!ready(w->fd, w->state == WS_CONNECTING, timeout_ms)) return;
     if (w->state == WS_CONNECTING) {
         int error = 0; socklen_t len = sizeof error;
-        if (getsockopt(w->fd, SOL_SOCKET, SO_ERROR, &error, &len) != 0) error = errno;
+        if (getsockopt(w->fd, SOL_SOCKET, SO_ERROR, (void *)&error, &len) != 0) error = net_error();
         if (error) { w->at = w->at->ai_next; try_address(w, error); return; }
         w->state = WS_ASKING;
         put(w, w->request, strlen(w->request));
         return;
     }
-    ssize_t n = recv(w->fd, w->in + w->nin, sizeof w->in - 1 - w->nin, 0);
-    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    if (n <= 0) { failed(w, n ? "connection lost: %s" : "it closed the connection", strerror(errno)); return; }
+    count_t n = recv(w->fd, (void *)(w->in + w->nin), sizeof w->in - 1 - w->nin, 0);
+    const int error = n < 0 ? net_error() : 0;
+    if (n < 0 && again(error)) return;
+    if (n < 0) { failed(w, "connection lost: %s", net_text(error)); return; }
+    if (n == 0) { failed(w, "it closed the connection"); return; }
     w->nin += (size_t)n;
     if (w->state == WS_ASKING && !answer(w)) return;
     messages(w, fn, arg);

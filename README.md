@@ -11,7 +11,7 @@ loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
 
-**New in 1.2: [`raspberrypi-kiwi`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
+**New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
@@ -46,7 +46,7 @@ With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, a
 |---|---|
 | `express8c_decode_c` | decodes a WAV file |
 | `express8c_encode` | writes a WAV file with one or more FT8 messages |
-| `raspberrypi-kiwi` | decodes live from a KiwiSDR receiver on the internet; for the Raspberry Pi and other Linux computers |
+| `kiwi-sdr-skimmer` | decodes live from a KiwiSDR receiver on the internet |
 
 **Contents:**
 [Quick start](#quick-start) ·
@@ -104,7 +104,7 @@ It needs a 64-bit Raspberry Pi OS; `uname -m` must print `aarch64`. The
 tar xzf express8c-*-raspberry-pi-arm64.tar.gz
 cd express8c-*-raspberry-pi-arm64
 ./express8c_decode_c wavs/240822_182015.wav 2
-./raspberrypi-kiwi 14074
+./kiwi-sdr-skimmer 14074
 ```
 
 The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
@@ -454,22 +454,23 @@ This puts the messages at 1000 and 1100 Hz.
 
 ## Live from a KiwiSDR
 
-[KiwiSDR](http://kiwisdr.com) receivers are shortwave radios that their owners share on the internet. `raspberrypi-kiwi`
+[KiwiSDR](http://kiwisdr.com) receivers are shortwave radios that their owners share on the internet. `kiwi-sdr-skimmer`
 connects to one, decodes every 15-second slot and prints the messages until you press Ctrl+C:
 
 ```sh
-raspberrypi-kiwi [address] [frequency in kHz] [options]
+kiwi-sdr-skimmer [address] [frequency in kHz] [options]
 ```
 
 | Command | Does |
 |---|---|
-| `./raspberrypi-kiwi` | 14074 kHz, on a receiver from the list |
-| `./raspberrypi-kiwi 7074` | another frequency, on a receiver from the list |
-| `./raspberrypi-kiwi sa4bna.hopto.org:8073 18100` | this receiver and frequency |
-| `./raspberrypi-kiwi 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer` | 14074 kHz, on a receiver from the list |
+| `./kiwi-sdr-skimmer 7074` | another frequency, on a receiver from the list |
+| `./kiwi-sdr-skimmer sa4bna.hopto.org:8073 18100` | this receiver and frequency |
+| `./kiwi-sdr-skimmer 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
 
-The program is in the main folder of the Raspberry Pi package, for Raspberry Pi OS 11 (Bullseye) or newer. `./build_linux.sh` builds it in
-`examples/raspberrypi-kiwi`; it runs on any Linux computer.
+The program is in the main folder of the release packages. The one for the Raspberry Pi needs Raspberry Pi OS 11
+(Bullseye) or newer. On Windows, type `kiwi-sdr-skimmer.exe` instead of `./kiwi-sdr-skimmer`. The build scripts put it
+into `examples/kiwi-sdr-skimmer`.
 
 The output looks like this, here from a test server that plays recordings:
 
@@ -502,10 +503,10 @@ give is tried first. You can edit the list: one address per line. Addresses with
 | `--cf HZ`, `--bw HZ` | 1500, 2400 | Centre and width of the received audio band |
 | `--save FOLDER` | off | Also saves every slot as a WAV file |
 
-The computer's clock must be right to about a second. Raspberry Pi OS sets it over the network; `timedatectl` must show
-`System clock synchronized: yes`. Many receivers limit the time per day for each user.
+The computer's clock must be right to about a second. Windows and Raspberry Pi OS set it over the network. On the
+Raspberry Pi, `timedatectl` must show `System clock synchronized: yes`; on Windows, use "Sync now" in the time settings. Many receivers limit the time per day for each user.
 
-The source is small and uses no other libraries: `raspberrypi_kiwi.c` is the program, `kiwi.c` the receiver and
+The source is small and uses no other libraries: `kiwi_sdr_skimmer.c` is the program, `kiwi.c` the receiver and
 `websocket.c` the connection.
 
 ## Use in another program
@@ -626,7 +627,7 @@ its own reference); `regress.sh` lists them and still passes.
 | `contwav/` | 20 consecutive slots |
 | `goldens/`, `goldens3/` | Reference results at depth 2 and 3 |
 | `csrc/` | The decoder |
-| `examples/raspberrypi-kiwi/` | [Live decoding from a KiwiSDR](#live-from-a-kiwisdr) |
+| `examples/kiwi-sdr-skimmer/` | [Live decoding from a KiwiSDR](#live-from-a-kiwisdr) |
 
 `ft8_constants.h` holds all constants: protocol values, decoder settings, limits, message
 fields, option names, exit codes and the settings of the spectrogram.

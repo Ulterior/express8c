@@ -10,7 +10,7 @@ typedef enum { WS_CLOSED, WS_CONNECTING, WS_ASKING, WS_OPEN } ws_state;
 struct addrinfo;
 typedef struct {
     ws_state state;
-    int fd;
+    intptr_t fd;
     struct addrinfo *found, *at;       /* the addresses of the host, and the one tried now */
     char request[WS_SEND_MAX];
     uint8_t in[WS_BUFFER]; size_t nin;             /* received, not yet used */
