@@ -6,9 +6,13 @@ FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains 
 it was made fast.
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
-more next to strong ones. In the 54 test recordings it finds 458 messages instead of 417 at depth 2. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
+more next to strong ones. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
+
+**New in 1.3: [`--extra-deep`](#--extra-deep) finds more and loses nothing.** It keeps every message of the normal decoder
+at depth 2 and gives signals that do not decode a second try. In the 54 test recordings it finds 478 messages at depth 2
+(1.2: 458, without the option: 417) and 493 at depth 3 (1.2: 464).
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -19,7 +23,7 @@ It was a real bug, and WSJT-X's own code has it too. The search scores each freq
 time, then checks only the best 1,000. The normal band has 1,217. A strong signal starting more than 0.4 s off scores very
 badly there, so it could be among the 217 never checked. Since version 1.2.1 all of them are checked:
 
-| Messages in the 54 test recordings | Before | Now |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 |
 |---|---|---|
 | Depth 1 | 343 | 353 |
 | Depth 2 | 403 | 417 |
@@ -49,11 +53,11 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
 54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
 
-With `--extra-deep`, which finds more messages (in express8c 458 instead of 417 at depth 2, and 464 instead of 429 at depth 3):
+With `--extra-deep`, which finds more messages: at depth 2 express8c finds 478 instead of 417 in these recordings and the others 458, at depth 3 it finds 493 instead of 429 and the others 464:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 73 ms | 143 ms | 44 ms | 83 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 87 ms | 141 ms | 51 ms | 80 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 602 ms | 1152 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 185 ms | 319 ms | 110 ms | 179 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 312 ms | 529 ms | 172 ms | 290 ms |
@@ -135,7 +139,7 @@ Decoding times of version 1.1.4 on a Raspberry Pi 5; 1.2.1 finds one message mor
 | Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` |
 |---|---|---|---|---|---|---|
 | `wavs/240822_182015.wav`, 8 messages | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms |
-| `wavs/241002_075830.wav`, 22 messages (24 with `--extra-deep`) | 4 | | 107 ms | | 396 ms | |
+| `wavs/241002_075830.wav`, 22 messages (24 with `--extra-deep`, 26 since 1.3) | 4 | | 107 ms | | 396 ms | |
 | `wavs/240822_182015.wav` | 1 | | 167 ms | | | |
 
 It found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
@@ -233,11 +237,11 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
 | 2 | Three stages, stronger error correction | 417 | 34 ms | 23 ms |
 | 3 | As 2, but also tries weaker candidates and harder error correction | 429 | 70 ms | 43 ms |
-| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 458 | 76 ms | 47 ms |
-| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 464 | 146 ms | 87 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 478 | 94 ms | 58 ms |
+| 3 `--extra-deep` | The same, and tries harder | 493 | 149 ms | 87 ms |
 
 The times are averages per recording for the whole program, including its start, on a
-machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
+machine with 2 CPU cores. The program uses about 18 MB of memory, or 23 MB with `--extra-deep`.
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
@@ -247,33 +251,35 @@ depth 2 finds.
 
 ### `--extra-deep`
 
-Decodes signals that are about 1 dB weaker, and many more next to strong ones, but takes
-about twice as long. The normal soft decisions compare tones within groups of up to 3
-symbols. With this option the decoder follows the phase and strength of a signal through
-all 79 symbols. It also refines the timing of the signals that it subtracts, and at depth 3
-it repeats the later stages once more, in another way, to find what is left.
+Decodes signals that are 1 to 1.7 dB weaker, and many more next to strong ones, but takes
+two to three times as long. It works in three steps:
+
+1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
+2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal
+   soft decisions compare tones within groups of up to 3 symbols. Now the decoder follows the phase and strength of a signal
+   through all 79 symbols.
+3. If a signal is there but does not decode, it gets a second try 5 or 10 ms beside the best time. At depth 3 there are more
+   tries, up to 15 ms and 0.5 Hz beside it.
 
 Synthetic signals at depth 2, each decoded with and without the option:
 
 | | Without | `--extra-deep` | Gain |
 |---|---|---|---|
-| Plain noise | 46.5% | 66.6% | +1.2 dB |
-| Slow fading | 73.3% | 81.0% | +1.1 dB |
-| Fast fading | 72.7% | 78.6% | +0.8 dB |
-| Drift up to ±2 Hz | 58.9% | 69.3% | +0.8 dB |
-| Noise pulses | 69.8% | 79.1% | +1.3 dB |
-| Next to a strong signal | 65.2% | 79.2% | – |
-| Busy band | 69.1% | 75.3% | – |
+| Plain noise | 47.1% | 75.9% | +1.7 dB |
+| Slow fading | 74.4% | 83.9% | +1.3 dB |
+| Fast fading | 73.1% | 81.1% | +1.1 dB |
+| Drift up to ±2 Hz | 58.4% | 73.6% | +1.2 dB |
+| Noise pulses | 69.9% | 81.0% | +1.6 dB |
+| Next to a strong signal | 64.6% | 82.0% | – |
+| Busy band | 67.9% | 76.9% | – |
 
-- In the 54 test recordings it finds 42 more messages at depth 2 and loses 1. At depth 3 it finds 35
-  more and loses none.
+- In the 54 test recordings it finds 61 more messages than depth 2 and loses none. With depth 3 it finds 76 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
-- It can lose a signal that the normal decoder finds, but that is rare: of 37,244 synthetic signals
-  it gained 4,085 and lost 36.
-- False decodes in 2,550 synthetic recordings: 9 at depth 2 instead of 3, and 13 at depth 3
-  instead of 9. In 6,000 recordings of noise alone there were none.
-- `--refine-fix` of earlier versions still works by itself. It is the last part of
-  `--extra-deep` at depth 3.
+- Of 34,027 synthetic signals it gained 4,535 at depth 2 and 5,045 at depth 3, and lost none that depth 2 finds. A signal
+  that only depth 3 without the option finds can be missing, but that is rare.
+- False decodes in these 2,450 synthetic recordings: 5 at depth 2 instead of 3, and 8 at depth 3 instead of 9. In
+  6,000 recordings of noise alone there were none.
+- `--refine-fix` of earlier versions still works by itself. With `--extra-deep` it is not needed.
 
 [OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding) has the method and all measurements.
 
@@ -622,11 +628,11 @@ p.nqsoprogress = 3;                /* you have sent R and a report */
 
 | Decoded of 240 signals at -22.5 dB, depth 2 | Without | `apriori` |
 |---|---|---|
-| Normal | 5 | 138 |
-| `extra_deep` | 94 | 215 |
+| Normal | 4 | 163 |
+| `extra_deep` | 132 | 217 |
 
 In 1,500 recordings of noise alone it decoded nothing. It takes about 20% longer. Versions before 1.1.1
-skipped many of these signals: they found 97 and 94.
+skipped many of these signals.
 
 ## Tests
 

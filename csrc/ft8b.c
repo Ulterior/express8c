@@ -174,6 +174,50 @@ static int believable(const demod_t *D, const int *itone, const signed char *apm
     return message - any - (float)LN2*(float)unknown >= -TRK_CHECK_SLACK - TRK_CHECK_SHARE*any;
 }
 
+/* The error correction has found the codeword cw: is it a message? 1 yes, 0 no, -1 no, and other soft bits will not help */
+static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed char *apmask, signed char *cw, float xbase, ft8b_result *R) {
+    if (R->nharderrors < 0 || R->nharderrors > MAX_HARD_ERRORS) return 0;
+    int ones = 0; for (int i = 0; i < LDPC_N; i++) ones += cw[i];
+    if (!ones) return 0;
+    for (int i = 0; i < MSGBITS; i++) R->c77[i] = cw[i] ? '1' : '0';
+    int n3 = 4*cw[N3_BIT] + 2*cw[N3_BIT+1] + cw[N3_BIT+2], i3 = 4*cw[I3_BIT] + 2*cw[I3_BIT+1] + cw[I3_BIT+2];
+    if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) return 0;
+    if (!unpack77_check(R->c77, E->ctx)) return 0;
+    get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
+    if (E->track && R->nharderrors > TRK_CHECK_ERRORS && !believable(D, R->itone, apmask, T)) {
+        ft8_kern->track_prepare(D, NULL, T);                   /* as it was */
+        return 0;
+    }
+    float xsig = 0.0f, xnoi = 0.0f;
+    for (int k = 0; k < NSYMBOLS; k++) { xsig += D->s2[k][R->itone[k]]; xnoi += D->s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
+    float arg = E->nagain ? xsig/xnoi - 1.0f : xsig/xbase/SNR_NOISE_SCALE - 1.0f;
+    R->xsnr = DB_PER_BEL*log10f(arg > SNR_RATIO_MIN ? arg : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
+    if (D->nsync <= NSYNC_WEAK && R->xsnr < SNR_MIN) return -1;             /* too weak to be believed */
+    if (R->xsnr < SNR_MIN) R->xsnr = SNR_MIN;
+    return 1;
+}
+
+/* A signal is there, but it did not decode. The best time and frequency for the sync symbols is not always the best for
+ * the others: another signal, noise or fading may have moved it. So try again a little beside it. */
+static int second_try(const ft8b_env *E, int start, float f1, float xbase, int maxosd, demod_t *D, track_t *T, ft8b_result *R) {
+    static const struct { signed char dt, df; } beside[SECOND_TRIES_DEEP] = SECOND_TRY_STEPS;
+    const int tries = E->ndeep >= DEPTH_DEEP ? SECOND_TRIES_DEEP : SECOND_TRIES;
+    ALIGNED_FFT(re, NP2 + LANES); ALIGNED_FFT(im, NP2 + LANES);
+    signed char apmask[LDPC_N], cw[LDPC_N]; float llr[NBIT_PAD];
+    memset(apmask, 0, sizeof apmask); R->iaptype = 0;
+    for (int i = 0; i < tries; i++) {
+        const int at = start + beside[i].dt; const float f = f1 + beside[i].df*SECOND_TRY_HZ;
+        if (i == 0 || beside[i].df != beside[i-1].df) downsample(E->S, f, re, im);
+        ft8_kern->demod(re, im, at, D);
+        if (D->nsync <= NSYNC_REJECT) continue;
+        ft8_kern->track_prepare(D, NULL, T);
+        if (ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, llr) < TRK_ALL) continue;
+        R->nharderrors = track_and_decode(T, llr, apmask, maxosd, cw, &R->dmin);
+        if (accept(E, D, T, apmask, cw, xbase, R) > 0) { R->f1 = f; R->xdt = (at - 1)*((float)NDOWN/FT8_FS); return 1; }
+    }
+    return 0;
+}
+
 void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     const ft8_state *S = E->S;
     const float fs2 = (float)FT8_FS/NDOWN, dt2 = 1.0f/fs2;
@@ -228,26 +272,8 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         else if (E->track) use_known_bits(&D, T, apmask, llrz);
         if (set == TRK_LLR) { memcpy(llrz, tracked, sizeof llrz); R->nharderrors = track_and_decode(T, llrz, apmask, maxosd, cw, &R->dmin); }
         else R->nharderrors = decode174_91(llr, apmask, maxosd, cw, &R->dmin, NULL);
-        if (R->nharderrors < 0 || R->nharderrors > MAX_HARD_ERRORS) continue;
-        int ones = 0; for (int i = 0; i < LDPC_N; i++) ones += cw[i];
-        if (!ones) continue;
-        for (int i = 0; i < MSGBITS; i++) R->c77[i] = cw[i] ? '1' : '0';
-        int n3 = 4*cw[N3_BIT] + 2*cw[N3_BIT+1] + cw[N3_BIT+2], i3 = 4*cw[I3_BIT] + 2*cw[I3_BIT+1] + cw[I3_BIT+2];
-        if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) continue;
-        if (!unpack77_check(R->c77, E->ctx)) continue;
-        get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
-        if (E->track && R->nharderrors > TRK_CHECK_ERRORS && !believable(&D, R->itone, apmask, T)) {
-            ft8_kern->track_prepare(&D, NULL, T);              /* as it was */
-            continue;
-        }
-        float xsig = 0.0f, xnoi = 0.0f;
-        for (int k = 0; k < NSYMBOLS; k++) { xsig += D.s2[k][R->itone[k]]; xnoi += D.s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
-        float arg = E->nagain ? xsig/xnoi - 1.0f : xsig/xbase/SNR_NOISE_SCALE - 1.0f;
-        R->xsnr = DB_PER_BEL*log10f(arg > SNR_RATIO_MIN ? arg : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
-        R->tried = 0;
-        if (D.nsync <= NSYNC_WEAK && R->xsnr < SNR_MIN) return;         /* too weak to be believed */
-        if (R->xsnr < SNR_MIN) R->xsnr = SNR_MIN;
-        R->ok = 1;
-        return;
+        const int is_message = accept(E, &D, T, apmask, cw, xbase, R);
+        if (is_message) { R->tried = 0; R->ok = is_message > 0; return; }
     }
+    if (E->track && !first && second_try(E, ibest, f1, xbase, maxosd, &D, T, R)) { R->tried = 0; R->ok = 1; }
 }

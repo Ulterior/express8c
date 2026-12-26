@@ -249,6 +249,13 @@
 #define TRK_FEEDBACK_MAX 8.0f
 #define TRK_KNOWN     20.0f     /* log-likelihood ratio of a bit that is known a priori */
 #define TRK_OSD_TRIES     2
+#define TRIED_TRACKER     8     /* added to the depth for failed candidates that were tried with it */
+/* Second try of a signal that did not decode, a little beside the best time and frequency of its sync symbols: steps of
+ * 5 ms and of SECOND_TRY_HZ. The first SECOND_TRIES at depth 2, all at depth 3. */
+#define SECOND_TRIES      3
+#define SECOND_TRIES_DEEP 10
+#define SECOND_TRY_HZ  0.25f
+#define SECOND_TRY_STEPS {{-1,0}, {1,0}, {-2,0}, {2,0}, {-3,0}, {3,0}, {0,-1}, {0,1}, {0,-2}, {0,2}}
 #define TRK_UNLIKELY   5.0f     /* models this much (e^5) less likely than the best are left out */
 #define TRK_SNR_MIN    0.5f     /* signal to noise in a tone is taken as at least this ... */
 #define TRK_SNR_MAX   40.0f     /*   ... and at most this                      */

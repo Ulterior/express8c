@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
     const double t_wall0 = wall_now(), t_cpu0 = cpu_now();
     /* Pull the options out of argv before the positional parse, so the
      * existing <wav> [depth] [hashtable] contract (and regress.sh) is unchanged.
-     * --refine-fix is the second round of --extra-deep alone, for command lines made for
+     * --refine-fix is a second round without --extra-deep, for command lines made for
      * earlier versions. With no =FILE, the name is derived from the WAV. */
     const char *pngfile = NULL;
     char pngauto[PATH_LEN];

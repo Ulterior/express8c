@@ -48,23 +48,23 @@ void state_new_audio(ft8_state *S) {
 
 static int bin_of(float f1) { int n = (int)(f1/FT8_DF + 0.5f); return n < 0 ? 0 : n > NH_SPEC ? NH_SPEC : n; }
 
-const tried_t *state_find(const ft8_state *S, float f1, float xdt, int ndeep, int known_bits) {
+const tried_t *state_find(const ft8_state *S, float f1, float xdt, int method, int known_bits) {
     /* the demodulator reads f1-1.5 .. f1+8.5 tones, after moving f1 by up to 2.5 Hz */
     int b0 = (int)((f1 - FREQ_SEARCH - BAND_BELOW*FT8_BAUD)) - 1, b1 = (int)((f1 + FREQ_SEARCH + BAND_ABOVE*FT8_BAUD)) + 2;
     if (b0 < 0) b0 = 0;
     if (b1 > DS_NBLK) b1 = DS_NBLK;
     for (int i = S->tried_at[bin_of(f1)]; i >= 0; i = S->tried[i].next) {
         const tried_t *t = &S->tried[i];
-        if (t->f1 != f1 || t->xdt != xdt || !(t->what == TRY_SYNC_FAIL || (!known_bits && t->ndeep == ndeep))) continue;
+        if (t->f1 != f1 || t->xdt != xdt || !(t->what == TRY_SYNC_FAIL || (!known_bits && t->method == method))) continue;
         double moved = 0.0;                                    /* amplitudes add up at worst */
         for (int p = t->pass + 1; p < S->npass; p++) moved += sqrt(S->change[p][b1] - S->change[p][b0]);
         if (moved*moved <= REUSE_CHANGE*(S->energy[b1] - S->energy[b0])) return t;
     }
     return NULL;
 }
-void state_record(ft8_state *S, float f1, float xdt, int ndeep, int what) {
+void state_record(ft8_state *S, float f1, float xdt, int method, int what) {
     if (S->ntried >= MAXPASS*MAXCAND) return;
     int n = bin_of(f1), i = S->ntried++;
-    S->tried[i] = (tried_t){f1, xdt, (short)(S->npass - 1), S->tried_at[n], (signed char)what, (signed char)ndeep};
+    S->tried[i] = (tried_t){f1, xdt, (short)(S->npass - 1), S->tried_at[n], (signed char)what, (signed char)method};
     S->tried_at[n] = (short)i;
 }

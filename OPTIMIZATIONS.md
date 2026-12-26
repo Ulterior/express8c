@@ -6,6 +6,33 @@ The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
 
+## Extra deep: keep everything, and a second try
+
+Version 1.3 changes `--extra-deep`. Without the option the output is identical.
+
+- **Keep.** Before, the channel tracker replaced the normal soft bits from the start. It found more, but now and then it missed a
+  signal that the normal decoder finds. Now all of depth 2 runs first, without the tracker, and its messages stay. Then those
+  signals are subtracted from the recording as it was received, with the corrected time refinement, and the tracker runs in one
+  more stage 50 on what is left. That costs no extra time, because the tracker no longer sees the signals that are easy.
+- **Second try.** The time and frequency of a candidate are where its 21 sync symbols fit best. Noise, fading or a
+  neighbour moves that point a little, and the other 58 symbols then lose some strength. If the tracker sees a signal
+  but it does not decode, it is demodulated again beside that point: -5, +5 and -10 ms at depth 2, and also +10, -15 and +15 ms, and
+  -0.25, +0.25, -0.5 and +0.5 Hz at depth 3. Candidates without a signal get no second try, so noise takes no longer and gives
+  no more false decodes.
+
+| | 1.2.1 | Now | Shifted, 1.2.1 | Now | 1 thread, 1.2.1 | Now |
+|---|---|---|---|---|---|---|
+| Depth 2, `--extra-deep` | 458 | 478 | 5888 | 6207 | 73 ms | 87 ms |
+| Depth 3, `--extra-deep` | 464 | 493 | 5992 | 6359 | 143 ms | 141 ms |
+
+- Shifted: the sum over the 54 recordings at 13 time shifts between -0.125 and 0.5 s. Depth 2 without the option finds 5377 there,
+  and all of them are among the 6207 and the 6359.
+- Synthetic signals, 34,027 in 2,450 recordings not used for tuning, against depth 2 without the option: 4,535 gained at depth 2
+  and 5,045 at depth 3, none lost. False decodes: 3 without the option, 5 and 8 with it. In 6,000 recordings of noise: none.
+- 1 and 4 threads, with and without AVX2, Linux, Windows and ARM: the same output.
+- Tried and left out: a third round of feedback from the error correction to the tracker (nothing), the sum of the soft bits of all
+  tries (almost nothing), and second tries in the normal stages, too (2 more messages, 16 ms).
+
 ## Strong signals that were missed
 
 Version 1.2.1 finds more, with every option. The same recording, shifted by some tenths of a second, used to give other
@@ -85,10 +112,9 @@ symbols, and 21 of them are sync symbols with known tones.
 - A message with more than 24 corrected bits is dropped if it explains the recording much worse
   than a random message is expected to.
 - The timing refinement before a subtraction measures the right part of the spectrum (see
-  "corrected time refinement" below), at depth 2 as well. At depth 3 a second round uses the old
-  measurement, and adds what the first did not find.
+  "corrected time refinement" below), at depth 2 as well.
 
-### Results
+### Results of version 1.1
 
 Synthetic signals at depth 2, on new frames not used for tuning:
 

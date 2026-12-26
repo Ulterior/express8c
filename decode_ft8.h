@@ -40,7 +40,7 @@ typedef struct {
     bool apriori;
     int nqsoprogress;
     bool refine_fix; // decode a second round with the corrected time refinement, which can only add messages; default off
-    bool extra_deep; // decode weaker signals with the channel tracker, and at depth 3 a second round; needs ndepth 2 or 3; default off
+    bool extra_deep; // after all of depth 2, decode weaker signals with the channel tracker; at depth 3 it tries harder; needs ndepth 2 or 3; default off
 } decodeParamsFT8;
 
 

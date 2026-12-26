@@ -9,6 +9,9 @@
  * stage 41, subtracts them with the corrected time refinement (subtractft8.c), and
  * reports only messages that the first round did not. The first round is not
  * affected by it, so nothing it decodes can be lost.
+ * With the channel tracker (track) stage 50 runs once more after the others, in
+ * the same way: everything found so far is taken out of fresh audio, with the
+ * corrected time refinement, and the tracker looks at what is left.
  *
  * All candidates of a pass see the same audio, so they run in parallel. Their
  * results are then used in candidate order, so the output does not depend on
@@ -50,8 +53,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
                     int napwid, char *mycall12, char *hiscall12, int second_round, int track) {
     (void)nutc;
     ft8_state *S = ctx_state(ctx);
-    S->refine_fix = track ? !second_round : second_round;      /* with the tracker the first round has it right */
-    const int refine_early = track || ndepth > DEPTH_NORMAL;   /* refine the time of early decodes, too */
+    const int more = second_round || track;                    /* only messages that are not known yet */
+    S->refine_fix = more;
+    const int refine_early = ndepth > DEPTH_NORMAL;            /* refine the time of early decodes, too */
     float *dd = S->dd, *dd1 = S->dd1, *f1_save = ctx_fd_f1_save(ctx), *xdt_save = ctx_fd_xdt_save(ctx);
     int *itone_save = ctx_fd_itone_save(ctx), *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
     char *messages = ctx_fd_allmessages(ctx);
@@ -64,6 +68,10 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         if (nzhsym == STAGE_MIDDLE && !refine_early) return;               /* no refinement at this stage: dd1 is still right */
     }
 
+    if (track) {
+        load(dd, iwave, 0);
+        for (int i = 0; i < S->nfound; i++) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1);
+    }
     if (nzhsym == STAGE_EARLY || ndepth == DEPTH_FAST || nagain) load(dd, iwave, 0);
     if (nzhsym == STAGE_EARLY || ndepth == DEPTH_FAST || nagain) state_new_audio(S);
     if (nzhsym == STAGE_EARLY) memset(messages, ' ', MAXDECODES*MSGLEN);
@@ -86,10 +94,10 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         memcpy(dd, dd1, sizeof(float)*n); load(dd, iwave, n);
         for (int i = 0; i < ndecodes; i++) if (!subtracted[i]) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1);
     }
-    /* the messages this round has found; ndecodes counts those of both rounds */
+    /* the messages this round has found; ndecodes counts those of all rounds */
     unsigned char mine[MAXDECODES]; int found = ndecodes;
     memset(mine, 0, sizeof mine); memset(mine, 1, (size_t)found);
-    if (second_round) ndecodes = S->nfound;
+    if (more) ndecodes = S->nfound;
     int ifa = nfa, ifb = nfb;
     if (nzhsym == STAGE_FULL && nagain) { ifa = nfqso - AGAIN_NEAR; ifb = nfqso + AGAIN_NEAR; }
 
@@ -107,9 +115,10 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         if (ipass == 2) n2 = found;                            /* pass 2 needs a decode so far, pass 3 one from pass 2 */
         if ((ipass == 2 && found == 0) || (ipass == PASSES_FULL && found == n2)) break;
         E.ndeep = ipass == 1 && ndepth == DEPTH_DEEP ? DEPTH_NORMAL : ndepth;
+        const int method = track ? TRIED_TRACKER + E.ndeep : E.ndeep;           /* what a failed candidate was tried with */
         int ncand = sync8(S, &ifa, &ifb, syncmin, nfqso, MAXCAND, nzhsym, cand, sbase), ntodo = 0;
         for (int c = 0; c < ncand; c++) {
-            const tried_t *t = state_find(S, cand[CAND_FIELDS*c], cand[CAND_FIELDS*c+1], E.ndeep, ft8b_known_bits(&E));
+            const tried_t *t = state_find(S, cand[CAND_FIELDS*c], cand[CAND_FIELDS*c+1], method, ft8b_known_bits(&E));
             if (t) { R[c].ok = 0; R[c].tried = 0; } else todo[ntodo++] = c;
         }
         pass_t P = {&E, cand, sbase, R, todo};
@@ -117,14 +126,14 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
 
         for (int c = 0; c < ncand; c++) {
             ft8b_result *r = &R[c]; float *q = cand + CAND_FIELDS*c;
-            if (!r->ok) { if (r->tried) state_record(S, q[0], q[1], E.ndeep, r->tried); continue; }
+            if (!r->ok) { if (r->tried) state_record(S, q[0], q[1], method, r->tried); continue; }
             int success; unpack77_w(r->c77, 1, r->msg37, &success, ctx);
             float xdt = r->xdt - NOMINAL_START, hd = r->nharderrors + r->dmin;
             int nsnr = r->xsnr < 0 ? (int)ceilf(r->xsnr - 0.5f) : (int)floorf(r->xsnr + 0.5f);
             int dupe = 0, i;
-            /* in the second round a <...> may read differently, so compare the message bits (tones) too */
+            /* in a later round a <...> may read differently, so compare the message bits (tones) too */
             for (i = 0; i < ndecodes && !dupe; i++) dupe = memcmp(r->msg37, messages + i*MSGLEN, MSGLEN) == 0
-                || (second_round && memcmp(r->itone, itone_save + i*NSYMBOLS, sizeof(int)*NSYMBOLS) == 0);
+                || (more && memcmp(r->itone, itone_save + i*NSYMBOLS, sizeof(int)*NSYMBOLS) == 0);
             if (dupe) { if (!mine[i-1]) { mine[i-1] = 1; found++; } }
             else if (ndecodes < MAXDECODES) {
                 mine[ndecodes] = 1; found++;

@@ -7,7 +7,7 @@
 #include "kernels.h"
 
 enum { TRY_SYNC_FAIL = 1, TRY_FAIL = 2 };
-typedef struct { float f1, xdt; short pass, next; signed char what, ndeep; } tried_t;
+typedef struct { float f1, xdt; short pass, next; signed char what, method; } tried_t;
 
 typedef struct {
     float *dd, *dd1;                   /* audio; dd is followed by zeros up to 16 s */
@@ -30,15 +30,15 @@ typedef struct {
     float *ar, *ai;                    /* its filtered amplitude at block edges */
     float *trial[TRIALS];                   /* refinement scratch, allocated when first needed */
     int refine_fix, trial_fix;         /* corrected time refinement is on; trial[] is sized for it */
-    int nearly, nfound;                /* decodes after stage 41 and after stage 50, for the second round */
+    int nearly, nfound;                /* decodes after stage 41 and after stage 50, for the later rounds */
 } ft8_state;
 
 void state_alloc(ft8_state *S);
 void state_free(ft8_state *S);
 void state_new_audio(ft8_state *S);    /* forget the earlier passes */
 /* the candidate failed before and its band has not changed since. known_bits: a-priori information will be tried, which may
- * succeed where nothing else did */
-const tried_t *state_find(const ft8_state *S, float f1, float xdt, int ndeep, int known_bits);
-void state_record(ft8_state *S, float f1, float xdt, int ndeep, int what);
+ * succeed where nothing else did. method: how it was tried, any number */
+const tried_t *state_find(const ft8_state *S, float f1, float xdt, int method, int known_bits);
+void state_record(ft8_state *S, float f1, float xdt, int method, int what);
 ft8_state *ctx_state(void *ctx);
 #endif

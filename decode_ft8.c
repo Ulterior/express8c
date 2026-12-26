@@ -138,7 +138,9 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         iterations[0] = STAGE_EARLY;
         iterations[1] = STAGE_MIDDLE;
         iterations[2] = STAGE_FULL;
-        if (params->refine_fix || (extra_deep && params->ndepth >= DEPTH_DEEP)) { // second round
+        if (extra_deep) { // all of depth 2 first, so that nothing it finds can be lost, then the channel tracker
+            iterations[3] = STAGE_FULL;
+        } else if (params->refine_fix) { // second round
             iterations[3] = STAGE_MIDDLE;
             iterations[4] = STAGE_FULL;
         }
@@ -146,6 +148,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
+        const bool later = i >= ROUND_STAGES;
 
         ft8_decode_run(&mycallback,
         decode_context_ptr,
@@ -157,7 +160,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         params->nfa,
         params->nfb,
         nzhsym,
-        params->ndepth,
+        extra_deep && !later ? DEPTH_NORMAL : params->ndepth,
         params->emedelay,
         ncontest,
         nagain,
@@ -166,8 +169,8 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         napwid,
         mycall,
         hiscall,
-        i >= ROUND_STAGES,
-        extra_deep);
+        later && !extra_deep,
+        later && extra_deep);
 
     }
     decodes = NULL; // clear thread local variable
