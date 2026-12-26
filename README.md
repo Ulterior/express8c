@@ -486,7 +486,7 @@ kiwi-sdr-skimmer <frequency in kHz> [address] [options]
 | `./kiwi-sdr-skimmer` | shows the help |
 | `./kiwi-sdr-skimmer 14074` | decodes 20 m, on a random receiver from the list |
 | `./kiwi-sdr-skimmer 18100 sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
-| `./kiwi-sdr-skimmer 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 14074 --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
 
 The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
 Raspberry Pi needs Raspberry Pi OS 11 (Bullseye) or newer. In the Windows Command Prompt, type `kiwi-sdr-skimmer.exe`
@@ -520,7 +520,7 @@ one; an address you give is tried first. You can edit the list: one address per 
 | Option | Default | Meaning |
 |---|---|---|
 | `--depth N` | 3 | Depth, 1 to 3 |
-| `--extra-deep` | off | As in the [decoder](#--extra-deep) |
+| `--extra-deep` | off | As in the [decoder](#--extra-deep); needs depth 2 or 3 |
 | `--user NAME` | `express8c` | Shown to the owner in the list of users; your callsign is a good choice |
 | `--password PW` | none | Only sent to the address you give |
 | `--list FILE` | `kiwi_receivers.txt` | Another list; an empty file makes it stay with the address you give |
