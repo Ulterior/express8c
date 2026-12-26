@@ -6,6 +6,31 @@ The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
 
+## Small memory
+
+The `esp32` branch needs 3.1 MB of heap instead of 10.9 MB at depth 1, and 3.9 MB instead of 14.1 MB at depth 2. The messages
+found in the 54 recordings are the same at depth 1, 2 and 3 and with `--extra-deep`, with the same SNR, time and
+frequency.
+
+| What | Before | Now |
+|---|---|---|
+| Spectra of the sync search | 372 x 1920 floats | only the bins searched, as 16-bit floating-point numbers with 10 bits of mantissa |
+| Spectrum of the recording | two copies of 0 to 5024 Hz, to see what has changed | one copy of the searched band; the change is measured while the new one replaces the old one |
+| Waveform of a decoded signal | stored, 1.2 MB | made twice, in pieces of 32 samples, from a 32-bit phase and a table of sines |
+| Time refinement | three trials at once, 1.4 MB each | one after the other |
+| Long FFTs | one plan with tables and scratch as long as the transform | columns and rows of at most 320 points, so most of the work fits in fast memory |
+| These large buffers | each its own | one, as they are never needed at the same time (`scratch_t` in `csrc/state.h`) |
+| Stack of a thread | 215 KB in the sync search | at most 84 KB; 118 KB with `--extra-deep` |
+
+- The FFT library is PFFFT in plain C, because these processors have no vector instructions for floats. For the lengths needed
+  here it takes a third fewer instructions than KISS FFT and is as accurate.
+- The filter of the subtraction uses single precision and integers. Double precision is done in software on these
+  processors, which is very slow.
+- The AVX2 routines are gone.
+
+Most of the 2.0 billion instructions at depth 1 go to the error correction (25%), the FFTs (20%), the subtraction (16%), the
+time and frequency search of the candidates (12%) and the sync search (6%).
+
 ## Extra deep decoding
 
 The option `--extra-deep` decodes weaker signals. Without it nothing changes: the output is the

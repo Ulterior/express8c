@@ -2,33 +2,26 @@
 # Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE.
 # build_linux.sh — build the FT8 decoder and encoder.
 #
-#   sudo apt-get install gcc libfftw3-dev      (Debian, Ubuntu)
+#   sudo apt-get install gcc                   (Debian, Ubuntu)
+#   git submodule update --init
 #   ./build_linux.sh
 #
 # Builds express8c_decode_c and express8c_encode.
 #
 # Environment:
-#   FT8_THREADS=N   decoder threads (default 4). 1 builds without threading.
+#   FT8_THREADS=N   decoder threads (default 2, like the cores of the board). 1 builds without threading.
 #                   At run time FT8_NTHREADS=1..N selects fewer.
 #   CC, CFLAGS      compiler and optimisation flags (default gcc, -O3)
-#   FFTW_DIR        an FFTW outside the system paths, with include/ and lib/
 set -euo pipefail
 cd "$(dirname "$0")"
 
 CC="${CC:-gcc}"
-FT8_THREADS="${FT8_THREADS:-4}"
+FT8_THREADS="${FT8_THREADS:-2}"
 OBJ=build
 CF="-DFT8_THREADS=$FT8_THREADS -std=gnu17 -ffp-contract=off -Wno-psabi ${CFLAGS:--O3 -fomit-frame-pointer}"
-LIBS="-lfftw3f -lm -lpthread"
-if [ -n "${FFTW_DIR:-}" ]; then
-    CF="$CF -I$FFTW_DIR/include"
-    LIBS="-L$FFTW_DIR/lib $LIBS"
-fi
+LIBS="-lm -lpthread"
 
 command -v "$CC" >/dev/null 2>&1 || { echo "no C compiler ($CC): apt-get install gcc" >&2; exit 1; }
-# shellcheck disable=SC2086
-echo '#include <fftw3.h>' | "$CC" $CF -E -x c - >/dev/null 2>&1 || {
-    echo "fftw3.h not found: apt-get install libfftw3-dev, or set FFTW_DIR" >&2; exit 1; }
 
 . ./build_common.sh
 build_all ""

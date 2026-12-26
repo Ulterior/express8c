@@ -21,7 +21,7 @@
 #include "ft8b.h"
 #include "pool.h"
 extern void ft8apset(char*,char*,int*,int*,int*,void*,size_t,size_t);
-extern void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine);
+extern void subtractft8(ft8_state *S, const signed char *itone, float f0, float dt, int refine);
 extern int  sync8(ft8_state *S, int *nfa, int *nfb, float syncmin, int nfqso, int maxcand, int nzhsym, float *candidate, float *sbase);
 extern void unpack77_w(char *c77, int nrx, char *msg, int *success, void *ctx);
 extern void *ctx_fd_itone_save(void*),*ctx_fd_f1_save(void*),*ctx_fd_lsubtracted(void*),*ctx_fd_allmessages(void*),
@@ -52,8 +52,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     ft8_state *S = ctx_state(ctx);
     S->refine_fix = track ? !second_round : second_round;      /* with the tracker the first round has it right */
     const int refine_early = track || ndepth > DEPTH_NORMAL;   /* refine the time of early decodes, too */
+    if (ndepth != DEPTH_FAST) state_need_dd1(S);
     float *dd = S->dd, *dd1 = S->dd1, *f1_save = ctx_fd_f1_save(ctx), *xdt_save = ctx_fd_xdt_save(ctx);
-    int *itone_save = ctx_fd_itone_save(ctx), *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
+    signed char *itone_save = ctx_fd_itone_save(ctx); int *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
     char *messages = ctx_fd_allmessages(ctx);
     if (ndepth == DEPTH_FAST && nzhsym < STAGE_FULL) { *ndec_early = 0; return; }
     if (second_round) {                                        /* would it do anything differently? */
@@ -99,9 +100,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     ft8b_prepare(&E);
     const float syncmin = track ? SYNCMIN_TRACK : nzhsym == STAGE_EARLY ? SYNCMIN_EARLY : ndepth <= DEPTH_NORMAL ? SYNCMIN_NORMAL : SYNCMIN_DEEP;
     const int npass = ndepth == DEPTH_FAST ? PASSES_FAST : PASSES_FULL;
-    ft8b_result *R = malloc(sizeof *R * MAXCAND);
-    float sbase[NH_SPEC], cand[CAND_FIELDS*MAXCAND]; int todo[MAXCAND];
-    if (!R) abort();
+    struct { ft8b_result R[MAXCAND]; float sbase[NH_SPEC], cand[CAND_FIELDS*MAXCAND]; int todo[MAXCAND]; } *W = malloc(sizeof *W);
+    if (!W) abort();
+    ft8b_result *R = W->R; float *sbase = W->sbase, *cand = W->cand; int *todo = W->todo;
     int n2 = 0;
     for (int ipass = 1; ipass <= npass; ipass++) {
         if (ipass == 2) n2 = found;                            /* pass 2 needs a decode so far, pass 3 one from pass 2 */
@@ -124,12 +125,12 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
             int dupe = 0, i;
             /* in the second round a <...> may read differently, so compare the message bits (tones) too */
             for (i = 0; i < ndecodes && !dupe; i++) dupe = memcmp(r->msg37, messages + i*MSGLEN, MSGLEN) == 0
-                || (second_round && memcmp(r->itone, itone_save + i*NSYMBOLS, sizeof(int)*NSYMBOLS) == 0);
+                || (second_round && memcmp(r->itone, itone_save + i*NSYMBOLS, NSYMBOLS) == 0);
             if (dupe) { if (!mine[i-1]) { mine[i-1] = 1; found++; } }
             else if (ndecodes < MAXDECODES) {
                 mine[ndecodes] = 1; found++;
                 memcpy(messages + ndecodes*MSGLEN, r->msg37, MSGLEN);
-                memcpy(itone_save + ndecodes*NSYMBOLS, r->itone, sizeof(int)*NSYMBOLS);
+                memcpy(itone_save + ndecodes*NSYMBOLS, r->itone, NSYMBOLS);
                 f1_save[ndecodes] = r->f1; xdt_save[ndecodes] = xdt + NOMINAL_START;
                 ndecodes++;
                 float qual = 1.0f - hd/QUAL_SCALE, xdtc = emedelay != 0.0f ? xdt + EME_DELAY : xdt;
@@ -145,7 +146,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
             subtractft8(S, r->itone, r->f1, r->xdt, 0);
         }
     }
-    free(R);
+    free(W);
     if (nzhsym == STAGE_EARLY) S->nearly = ndecodes;
     if (nzhsym == STAGE_FULL) S->nfound = ndecodes;
     *ndec_early = nzhsym < STAGE_FULL ? ndecodes : 0;

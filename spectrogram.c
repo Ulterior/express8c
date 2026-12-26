@@ -340,7 +340,7 @@ int spectrogram_render(const int16_t *samples, int nsamples,
     const int H = rows * rowpx + (doruler ? SPEC_MARGIN : 0);
 
     float *win = (float *)malloc(sizeof(float) * NFFT_SPEC);
-    float *buf = (float *)ft8_alloc(sizeof(float) * NFFT_SPEC), *z = (float *)ft8_alloc(sizeof(float) * (NFFT_SPEC + 2));
+    float *buf = (float *)ft8_alloc(sizeof(float) * (NFFT_SPEC + 2)), *z = (float *)ft8_alloc(sizeof(float) * NFFT_SPEC);
     float *pw  = (float *)malloc(sizeof(float) * (size_t)rows * W);
     unsigned char *px = (unsigned char *)calloc((size_t)W * H, 1);
     if (!win || !buf || !pw || !px) { free(win); ft8_free(buf); ft8_free(z); free(pw); free(px); return -1; }
@@ -354,8 +354,8 @@ int spectrogram_render(const int16_t *samples, int nsamples,
         const int ia = s0 + r * NSTEP;
         float bins[NH_SPEC + 1];
         for (int t = 0; t < NFFT_SPEC; t++) buf[t] = (float)samples[ia + t] * win[t];
-        ft8_power_spectrum(buf, z, bins + 1, NH_SPEC, 1.0f);
-        bins[0] = (z[0] + z[1]) * (z[0] + z[1]);
+        ft8_power_spectrum(buf, z, bins + 1, 1, NH_SPEC, 1.0f);
+        bins[0] = (buf[0] + buf[1]) * (buf[0] + buf[1]);
         memcpy(pw + (size_t)r * W, bins + b0, sizeof(float) * (size_t)W);
     }
 

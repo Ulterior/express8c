@@ -14,13 +14,17 @@
  *
  * The same steps give the polynomials at the points and along the curve. x is scaled
  * to about -1 ... 1. If the points allow fewer terms, the curve has fewer. */
+#include <stdlib.h>
 #include "../ft8_constants.h"
 
 /* the curve at first, first+1, ..., count values; n <= BASE_POINTS, count <= NH_SPEC */
 void fit_curve(const double *x, const double *y, int n, double first, int count, double *curve) {
-    double at_point[2][BASE_POINTS], at_curve[2][NH_SPEC];      /* p(j-1) and pj */
-    double rest[BASE_POINTS];                       /* what the terms so far leave of y */
-    double *p = at_point[0], *p_before = at_point[1], *c = at_curve[0], *c_before = at_curve[1];
+    struct {
+        double at_point[2][BASE_POINTS], at_curve[2][NH_SPEC];  /* p(j-1) and pj */
+        double rest[BASE_POINTS];                   /* what the terms so far leave of y */
+    } *W = malloc(sizeof *W);
+    if (!W) abort();
+    double *p = W->at_point[0], *p_before = W->at_point[1], *c = W->at_curve[0], *c_before = W->at_curve[1], *rest = W->rest;
     const double scale = 2.0 / (count > 1 ? count : 2);
     double power_before = 1.0;
 
@@ -50,4 +54,5 @@ void fit_curve(const double *x, const double *y, int n, double first, int count,
         t = c; c = c_before; c_before = t;
         power_before = power;
     }
+    free(W);
 }

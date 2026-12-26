@@ -28,7 +28,7 @@ typedef struct decode_context {
     int mcq[AP_CALL_BITS],mcqru[AP_CALL_BITS],mcqfd[AP_CALL_BITS],mcqtest[AP_CALL_BITS],mcqww[AP_CALL_BITS], mrrr[AP_END_BITS],m73[AP_END_BITS],mrr73[AP_END_BITS],mrr73r[AP_END_BITS];
 
     /* ft8_decode helper */
-    int   itone_save[NSYMBOLS*MAXDECODES];
+    signed char itone_save[NSYMBOLS*MAXDECODES];
     float f1_save[MAXDECODES], xdt_save[MAXDECODES];
     int   lsubtracted[MAXDECODES];
     char  allmessages[MAXDECODES*MSGLEN];

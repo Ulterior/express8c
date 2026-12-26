@@ -81,6 +81,11 @@
 #define NHSYM       ((NMAX-NSPS)/NSTEP+1)                   /* spectra: 372    */
 #define NBASE       ((NMAX-NFFT_SPEC)/(NFFT_SPEC/2)+1)      /* for the baseline: 92 */
 #define SPEC_SCALE    (1.0f/90000.0f)
+/* the spectra of the sync search are kept as 16-bit floating-point numbers: 6 bits of exponent, 10 of mantissa */
+#define PACK_SHIFT     13       /* mantissa bits of a float that are left out  */
+#define PACK_BASE  0x32800000u  /* the bits of the smallest number, 2^-26      */
+#define PACK_MAX   0xffffu
+#define SPEC_BINS     1560      /* bins kept at most: 100 to 4910 Hz and the tones above */
 #define WINDOW_SCALE  300.0f
 #define NUTTALL_A0   0.3635819f /* the window of the baseline spectra          */
 #define NUTTALL_A1  -0.4891775f
@@ -97,19 +102,32 @@
 #define TW_FINE    (1<<TW_FINE_BITS)  /* its twiddle factors: a fine table ... */
 #define TW_COARSE     384       /*   ... and a coarse one                      */
 
+/* long transforms are made of short ones: columns, then rows */
+#define FFT_REC_COLS  320       /* the recording: 96000 = 320*300; a multiple of DS_BLK */
+#define FFT_REC_ROWS  300
+#define FFT_TRIAL_COLS 225      /* the rest after subtraction: 45000 = 225*200 */
+#define FFT_TRIAL_ROWS 200
+#define FFT_FIX_COLS  300       /*   ... and 90000 = 300*300                   */
+#define FFT_FIX_ROWS  300
+#define FFT_COLS_MAX  320
+#define FFT_ROWS_MAX  300
+#define FFT_TASK        8       /* columns or rows of one parallel task        */
+
 /* signal subtraction */
 #define NFILT        4000       /* length of the low-pass filter               */
 #define SUBD           16       /* its output is computed every 16th sample    */
+#define SUBD_MOMENT  8.5f       /* 16 - 7.5: from the sum of (16-i) y to that of (i-7.5) y */
 #define SUBBLK     (NWAVE/SUBD) /* blocks in a signal (9480)                   */
 #define SUBROT     (NFILT/SUBD) /* blocks in the filter window (250)           */
 #define PHB            32       /* samples per phase block                     */
+#define WAVE_BITS      10       /* sines in a table: 1024 per turn             */
+#define WAVE_SIZE  (1<<WAVE_BITS)
+#define WAVE_QUARTER (WAVE_SIZE/4)
+#define PHASE_BITS     32       /* a phase is a 32-bit number, 2^32 = one turn */
+#define PHASE_SHIFT  (PHASE_BITS-WAVE_BITS)
+#define PHASE_TURN 4294967296.0
 #define TRIALS          3       /* start times compared by the refinement      */
 #define TRIAL_STEP     90       /* samples between them                        */
-#define TRIAL_LEN  (NMAX+2)     /* samples of the rest that is measured        */
-#define TRIAL_PAD_IN   14       /* gaps in its buffer, which keep what follows aligned */
-#define TRIAL_PAD_FFT  16
-#define TRIAL_NFFT     45000    /* half the real FFT that measures the rest ... */
-#define TRIAL_NFFT_FIX 90000    /*   ... and with the corrected refinement     */
 
 /* ==== 3  decoder settings ================================================== */
 
@@ -184,7 +202,7 @@
 #define NOISE_TONES       7
 #define QUAL_SCALE    60.0f     /* quality = 1 - (errors + distance)/60        */
 #define EME_DELAY      2.0f     /* s                                           */
-#define REUSE_CHANGE   1e-8     /* a failed candidate is tried again if its band
+#define REUSE_CHANGE   1e-8f    /* a failed candidate is tried again if its band
                                  * changed by more than this share of its energy */
 
 /* noise baseline */
@@ -298,15 +316,14 @@
 /* ==== 4  implementation limits ============================================= */
 
 #define ENV_THREADS   "FT8_NTHREADS"
-#define ENV_NOAVX2    "FT8_NOAVX2"
 #define MEM_ALIGN        64     /* bytes                                       */
 #define LANES             8     /* floats handled at once                      */
 #define NCHK_PAD         88     /* LDPC_M rounded up to whole vectors          */
 #define NBIT_PAD        176     /* LDPC_N rounded up to whole vectors          */
-#define SYNC_BLOCK       64     /* bins handled at once by the sync search ... */
+#define SYNC_BLOCK       16     /* bins handled at once by the sync search ... */
 #define SYNC_ROW       (SYNC_BLOCK+2*LANES)     /*   ... and the tones above them */
 #define SPEC_TASK        12     /* work per parallel task: spectra ...         */
-#define BASE_TASK         8     /*   ... baseline spectra ...                  */
+#define BASE_TASK        23     /*   ... baseline spectra ...                  */
 #define SYMBOL_TASK       8     /*   ... and symbols                           */
 /* sorting, see csrc/rank_floats.c */
 #define RADIX_INDEX_BITS 11
@@ -786,7 +803,6 @@
 
 #define PI              3.14159265358979323846
 #define TWO_PI          6.283185307179586476925
-#define ONE_OVER_TWO_PI 0.15915494309189533577
 #define HALF_SQRT2      0.70710678f     /* cos 45                              */
 #define DB_PER_BEL     10.0f            /* dB = 10 log10(ratio) ...            */
 #define BEL_PER_DB      0.1f            /*   ... and ratio = 10^(dB/10)        */
@@ -838,21 +854,6 @@
 #define ATANH_SLOPE_3  0.0524f
 #define ATANH_SLOPE_4  0.0012f
 #define ATANH_MAX      7.0f
-
-/* sine and cosine: x less the nearest multiple of pi/2, which is subtracted in
- * three parts, then a polynomial */
-#define TWO_OVER_PI 0.636619772367581f
-#define HALF_PI_A   1.5703125f
-#define HALF_PI_B   4.837512969970703e-4f
-#define HALF_PI_C   7.549789948768648e-8f
-#define SIN_X3     -1.6666654611e-1f
-#define SIN_X5      8.3321608736e-3f
-#define SIN_X7     -1.9515295891e-4f
-#define COS_X2     -0.5f
-#define COS_X4      4.166664568298827e-2f
-#define COS_X6     -1.388731625493765e-3f
-#define COS_X8      2.443315711809948e-5f
-#define SIGN_SHIFT 30                   /* from bit 1 to the sign bit of a float */
 
 /* cos and -sin of 2 pi a k/32: tones k = 0..7, a = 0..3 */
 #define DFT32_COS { \

@@ -32,14 +32,15 @@ typedef struct {
     float twAr[TW_COARSE], twAi[TW_COARSE], twBr[TW_FINE], twBi[TW_FINE];          /* e^{-2 pi i k/192000}: k = TW_FINE*a+b */
     float window[NFFT_SPEC];           /* baseline spectrum window            */
     float taper[TAPER_BINS+1];                  /* band edges of the downsampler       */
-    /* transmitted phase: GFSK pulse integrals for the previous, current and next
-     * symbol. ph_cum: at each phase block; ph_dev: within the block. */
-    double ph_cum[PULSE_SYMBOLS][NSPS/PHB+1];
-    float  ph_dev[PULSE_SYMBOLS][NSPS];
+    /* transmitted phase, 2^32 = one turn, for one tone, from the GFSK pulse of the previous, current and next
+     * symbol: at each phase block, and its first and second difference from sample to sample there */
+    uint32_t ph_cum[PULSE_SYMBOLS][NSPS/PHB+1];
+    int32_t  ph_step[PULSE_SYMBOLS][NSPS/PHB], ph_bend[PULSE_SYMBOLS][NSPS/PHB];
+    float  sine[WAVE_SIZE + WAVE_QUARTER];     /* the cosine is a quarter turn ahead */
     float  ramp[NSPS/RAMP_FRACTION];
-    /* subtraction low-pass filter */
-    float  flt_c[SUBD], flt_s[SUBD];
-    double rot_c[SUBROT], rot_s[SUBROT], filt_end[2][SUBROT/2+2], filt_sum;
+    /* subtraction low-pass filter: its phase in the middle and at the edges of the blocks; its scale, by the
+     * distance from the ends of the frame in blocks */
+    float  mid_c[SUBROT], mid_s[SUBROT], edge_c[SUBROT], edge_s[SUBROT], filt_end[2][SUBROT/2+1], filt_scale;
 } ft8_tables;
 
 extern ft8_tables ft8_tab;

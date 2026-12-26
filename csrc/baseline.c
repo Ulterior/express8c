@@ -1,5 +1,6 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
 #include <math.h>
+#include <stdlib.h>
 #include "../ft8_constants.h"
 /* Fit a baseline to the FT8 spectrum; port of WSJT-X baseline. */
 extern void pctile(float *, int *, int *, float *);
@@ -17,7 +18,9 @@ void baseline(float *s0, int *nfap, int *nfbp, float *sbase0) {
     int nlen = (ib - ia + 1) / nseg;
     int i0 = (ib - ia + 1) / 2;
     int k = 0;
-    double x[BASE_POINTS+1], y[BASE_POINTS+1];   /* from 1 */
+    struct { double x[BASE_POINTS+1], y[BASE_POINTS+1], curve[NH_SPEC]; } *W = malloc(sizeof *W);   /* x, y: from 1 */
+    if (!W) abort();
+    double *x = W->x, *y = W->y, *curve = W->curve;
     for (int n = 1; n <= nseg; n++) {
         int ja = ia + (n - 1) * nlen;
         int jb = ja + nlen - 1;
@@ -31,8 +34,8 @@ void baseline(float *s0, int *nfap, int *nfbp, float *sbase0) {
             }
         }
     }
-    double curve[NH_SPEC];
     fit_curve(&x[1], &y[1], k, ia - i0, ib - ia + 1, curve);
     for (int i = 1; i <= NH_SPEC; i++) sbase[i] = 0.0f;
     for (int i = ia; i <= ib; i++) sbase[i] = (float)(curve[i-ia] + (double)BASE_RAISE_DB);
+    free(W);
 }

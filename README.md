@@ -2,40 +2,28 @@
 
 express8c decodes 15-second FT8 recordings and makes FT8 test signals. The decoder
 is a C port of the WSJT-X FT8 decoder. It runs on Linux and Windows and needs only
-FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
+a C compiler to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains how
 it was made fast.
 
-**New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
-more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
-loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
+**This is the `esp32` branch, which is work in progress.** It makes the decoder small enough for microcontrollers with 8 MB
+or more of external memory, such as the ESP32-S3 and the ESP32-P4. It finds the same messages as the
+[main branch](https://github.com/Ulterior/express8c) in all 54 test recordings, at every depth and with `--extra-deep`.
+So far it runs on a PC and in an emulator of the 32-bit RISC-V core that the ESP32-P4 has. The program for a
+board, with the microphone, is still missing. On a PC, use the main branch: it is faster.
+
+| Depth | Main branch: heap | This branch: heap | Fixed data | Stack | Instructions on a 32-bit RISC-V core |
+|---|---|---|---|---|---|
+| 1 | 10.9 MB | 3.1 MB | 0.5 MB | 74 KB | 2.0 billion |
+| 2 | 14.1 MB | 3.9 MB | 0.5 MB | 84 KB | 3.5 billion |
+
+The recording is `wavs/241002_075830.wav`, a busy one, with 1 thread. The average over the 54 recordings is 1.3 billion instructions
+at depth 1 and 2.6 billion at depth 2. The emulated core finds the same 343 and 403 messages as a PC. [OPTIMIZATIONS.md](OPTIMIZATIONS.md#small-memory)
+explains what was changed.
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
 This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
 [Spectrogram](#spectrogram).
-
-**Decoding speed comparison** on 2 cores of an Intel Xeon server (virtual machine, 8 GB of memory, Linux x64):
-
-| Project | Depth 1 ST | Depth 2 ST | Depth 3 ST | Depth 1 MT4 | Depth 2 MT4 | Depth 3 MT4 |
-|---|---|---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 17 ms | 33 ms | 69 ms | 10 ms | 20 ms | 39 ms |
-| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 115 ms | 232 ms | 458 ms | – | – | – |
-| [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 46 ms | 90 ms | 155 ms | 26 ms | 53 ms | 89 ms |
-| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 69 ms | 130 ms | 215 ms | 38 ms | 72 ms | 117 ms |
-| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 17 ms | 37 ms | 74 ms | 10 ms | 23 ms | 45 ms |
-
-ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
-54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
-
-With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, and 448 instead of 415 at depth 3):
-
-| Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
-|---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 77 ms | 143 ms | 46 ms | 86 ms |
-| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 575 ms | 1094 ms | – | – |
-| [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 178 ms | 307 ms | 106 ms | 172 ms |
-| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 301 ms | 507 ms | 167 ms | 282 ms |
-| [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 89 ms | 170 ms | 53 ms | 98 ms |
 
 | Program | Does |
 |---|---|
@@ -56,7 +44,9 @@ With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, a
 ## Quick start
 
 ```sh
-sudo apt-get install gcc libfftw3-dev
+sudo apt-get install gcc git
+git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+cd express8c
 ./build_linux.sh
 ./express8c_decode_c wavs/240822_182015.wav 2
 ```
@@ -82,28 +72,31 @@ which is faster and finds less. To find the most, add [`--extra-deep`](#--extra-
 ### Linux
 
 ```sh
-sudo apt-get install gcc libfftw3-dev
+sudo apt-get install gcc git
+git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+cd express8c
 ./build_linux.sh
 ```
 
-Tested with gcc 11, 13 and 14, and with clang.
+`--recursive` also gets the FFT library, [PFFFT](https://github.com/marton78/pffft). If you left it out, run
+`git submodule update --init`.
 
 ### Windows
 
 Install [MSYS2](https://www.msys2.org), open its UCRT64 shell and run:
 
 ```sh
-pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-fftw
+pacman -S mingw-w64-ucrt-x86_64-gcc git
+git clone --recursive -b esp32 https://github.com/Ulterior/express8c
+cd express8c
 ./build_windows.sh
 ```
 
-In the MINGW64 shell the packages are `mingw-w64-x86_64-gcc` and
-`mingw-w64-x86_64-fftw`. The `.exe` files are statically linked, so they need no
+In the MINGW64 shell the compiler is `mingw-w64-x86_64-gcc`. The `.exe` files are statically linked, so they need no
 extra DLLs and can be copied to another PC. Visual Studio's compiler is not
 supported. The top of `build_windows.sh` explains cross-compiling from Linux.
 
-The Windows decoder has been built in MSYS2 (UCRT64) and run on a Windows PC. In tests
-under Wine it prints exactly what the Linux one prints. In the recordings that the encoder
+In tests under Wine the Windows decoder prints exactly what the Linux one prints. In the recordings that the encoder
 makes, a few samples differ from Linux by 1, the smallest step.
 
 On Windows, run the programs with backslashes in the paths, and set an environment
@@ -124,10 +117,9 @@ Set these in the environment of either build script.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FT8_THREADS` | 4 | Most threads the decoder can use, and how many it uses by default. `1` builds without threading. |
+| `FT8_THREADS` | 2 | Most threads the decoder can use, and how many it uses by default. `1` builds without threading. |
 | `CC` | `gcc` | Compiler. When cross-compiling: `x86_64-w64-mingw32-gcc`. |
 | `CFLAGS` | `-O3 -fomit-frame-pointer` | Optimisation flags |
-| `FFTW_DIR` | system FFTW | Folder with FFTW's `include/` and `lib/` |
 
 ```sh
 FT8_THREADS=8 ./build_linux.sh
@@ -174,16 +166,13 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 
 ### Depth
 
-| Depth | How it works | Decodes in the 54 test recordings | Time, 1 thread | Time, 4 threads |
-|---|---|---|---|---|
-| 1 | One stage, basic error correction | 343 | 21 ms | 14 ms |
-| 2 | Three stages, stronger error correction | 403 | 37 ms | 25 ms |
-| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 73 ms | 45 ms |
-| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 83 ms | 52 ms |
-| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 151 ms | 90 ms |
-
-The times are averages per recording for the whole program, including its start, on a
-machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
+| Depth | How it works | Decodes in the 54 test recordings |
+|---|---|---|
+| 1 | One stage, basic error correction | 343 |
+| 2 | Three stages, stronger error correction | 403 |
+| 3 | As 2, but also tries weaker candidates and harder error correction | 415 |
+| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 |
+| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 |
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
@@ -287,10 +276,8 @@ callsign.
 
 | Variable | Meaning |
 |---|---|
-| `FT8_NTHREADS=N` | Use `N` threads, from 1 to the number built in (4). Other values are ignored. |
-| `FT8_NOAVX2=1` | Do not use AVX2 |
+| `FT8_NTHREADS=N` | Use `N` threads, from 1 to the number built in (2). Other values are ignored. |
 
-The decoder uses AVX2 if the CPU has it. Without it, decoding takes about 20% longer.
 When you decode many files, it is more efficient to run several decoders at once with
 one thread each:
 
@@ -418,10 +405,7 @@ This puts the messages at 1000 and 1100 Hz.
 
 ## Use in another program
 
-Compile `csrc/*.c` and `decode_ft8.c` into your program. Keep
-`-std=gnu17 -ffp-contract=off -DFT8_THREADS=4` and link with `-lfftw3f -lm -lpthread`.
-On Windows, also use `-Wa,-muse-unaligned-vector-move`; without it the AVX2 code can
-crash.
+Compile `csrc/*.c`, `decode_ft8.c` and two files of PFFFT into your program, with the options below.
 
 This complete program decodes a 12 kHz mono WAV file with a plain 44-byte header:
 
@@ -467,7 +451,9 @@ int main(int argc, char **argv) {
 ```
 
 ```sh
-gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc example.c decode_ft8.c csrc/*.c -o example -lfftw3f -lm -lpthread
+P=third_party/pffft
+gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=2 -DPFFFT_SIMD_DISABLE -DPFFFT_COMMON_NO_DOUBLE -DPFFFT_STATIC_DEFINE \
+    -I. -Icsrc -I$P/include/pffft example.c decode_ft8.c csrc/*.c $P/src/pffft.c $P/src/pffft_common.c -o example -lm -lpthread
 ```
 
 `decodeParamsFT8` has these settings:
@@ -525,7 +511,7 @@ The scripts run on Linux and need bash. Run them from this folder after building
 
 The depth 2 references come from the original express8 decoder. Every message, SNR, time
 and frequency matches them. The sync strength or
-quality differs slightly in 5 of the 54 recordings, both at depth 2 and at depth 3 (against
+quality differs slightly in 15 of the 54 recordings at depth 2, and in 14 at depth 3 (against
 its own reference); `regress.sh` lists them and still passes.
 
 | Folder | Holds |
@@ -550,7 +536,7 @@ fields, option names, exit codes and the settings of the spectrogram.
 | `file ... already exists, not overwriting` | Delete the file or choose another name. |
 | `unknown option`, `could not match option` | Check the option's spelling, and put the message in quotes. |
 | `cannot encode message` | Shorten the message or use a standard form ([Messages](#messages)). |
-| `fftw3.h not found` | Install FFTW or set `FFTW_DIR` ([Build](#build)). |
+| `PFFFT is missing` | Run `git submodule update --init` ([Build](#build)). |
 
 ## License and credits
 

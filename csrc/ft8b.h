@@ -11,8 +11,9 @@ typedef struct {                       /* what all candidates of a pass share */
 typedef struct {
     int ok;                            /* a message was decoded */
     int tried;                         /* if not: TRY_SYNC_FAIL, TRY_FAIL, or 0 = do not remember */
-    int nharderrors, iaptype, itone[NSYMBOLS];
+    int nharderrors, iaptype;
     float f1, xdt, xsnr, dmin;         /* refined frequency and time */
+    signed char itone[NSYMBOLS];
     char c77[MSGBITS], msg37[MSGLEN];  /* message bits; msg37 is filled in later, by the caller */
 } ft8b_result;
 void ft8b_prepare(const ft8b_env *E);

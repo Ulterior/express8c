@@ -9,33 +9,43 @@
 enum { TRY_SYNC_FAIL = 1, TRY_FAIL = 2 };
 typedef struct { float f1, xdt; short pass, next; signed char what, ndeep; } tried_t;
 
+/* the audio times the conjugate of the transmitted phasor, over 16 samples: its sum, and its sum weighted with the distance
+ * from their middle; real and imaginary parts */
+typedef struct { float re, im, tilt_re, tilt_im; } subsum_t;
+
+/* The large buffers are never needed at the same time, so they share one place. */
+typedef union {
+    float    recording[DS_NFFT1];                               /* spectrum of the recording: 96000 complex */
+    uint16_t spectra[NHSYM*SPEC_BINS];                          /* sync search */
+    struct {                                                    /* subtraction */
+        float rest[NMAX];                                       /* what a trial leaves, then its spectrum */
+        subsum_t sums[SUBBLK];
+        float ar[SUBBLK+1], ai[SUBBLK+1];                       /* the filtered amplitude at block edges */
+    } sub;
+} scratch_t;
+
 typedef struct {
-    float *dd, *dd1;                   /* audio; dd is followed by zeros up to 16 s */
-    float *z;                          /* 96000-point complex FFT                  */
-    float *xr[2], *xi[2];              /* band spectrum of this pass and the previous one */
-    int cur, npass, klo, khi;
+    float *dd, *dd1;                   /* audio; dd1: see below, allocated when first needed */
+    float *band;                       /* spectrum of this pass: complex bins klo..khi-1 */
+    int npass, klo, khi;
     /* dd = the audio as received minus the first nclean decodes, exactly as stage
      * 47 would subtract them. Once that stops being so, dd1 keeps the last such dd. */
     int nclean, diverged;
-    double *energy;                    /* of this pass: prefix sums over blocks    */
-    double *change[MAXPASS];           /* pass p against p-1: the same             */
+    float energy[DS_NBLK];             /* of this pass, in each block              */
+    float change[MAXPASS][DS_NBLK];    /* pass p against p-1: the same             */
     tried_t tried[MAXPASS*MAXCAND];    /* candidates that failed, chained by frequency bin */
     int ntried;
     short tried_at[NH_SPEC+1];
-    /* sync8 */
-    float *s;                          /* 372 spectra */
-    /* subtraction */
-    float *cr, *ci;                    /* phasor of the transmission */
-    subsum_t *sums;                    /* one per symbol */
-    float *ar, *ai;                    /* its filtered amplitude at block edges */
-    float *trial[TRIALS];                   /* refinement scratch, allocated when first needed */
-    int refine_fix, trial_fix;         /* corrected time refinement is on; trial[] is sized for it */
+    scratch_t *scratch;
+    int refine_fix;                    /* corrected time refinement is on */
     int nearly, nfound;                /* decodes after stage 41 and after stage 50, for the second round */
 } ft8_state;
 
 void state_alloc(ft8_state *S);
 void state_free(ft8_state *S);
 void state_new_audio(ft8_state *S);    /* forget the earlier passes */
+void state_set_band(ft8_state *S, int klo, int khi);    /* the same, and keep other bins */
+void state_need_dd1(ft8_state *S);
 /* the candidate failed before and its band has not changed since. known_bits: a-priori information will be tried, which may
  * succeed where nothing else did */
 const tried_t *state_find(const ft8_state *S, float f1, float xdt, int ndeep, int known_bits);

@@ -65,30 +65,41 @@ static void demod(void) {
 static void subtraction(void) {
     ft8_tables *T = &ft8_tab;
     /* pulse part x covers the symbol after (0), under (1) and before (2) the
-     * current one; each is integrated from the start of the symbol */
+     * current one; each is integrated from the start of the symbol. Within a block the phase is a parabola
+     * through its start, middle and end. */
     for (int x = 0; x < PULSE_SYMBOLS; x++) {
-        double sum = 0.0, at_block = 0.0;
-        for (int u = 0; u < NSPS; u++) {
-            if (u % PHB == 0) { at_block = sum; T->ph_cum[x][u/PHB] = sum * TWO_PI/NSPS; }
-            T->ph_dev[x][u] = (float)((sum - at_block) * TWO_PI/NSPS);
+        double sum = 0.0, start = 0.0, middle = 0.0;
+        for (int u = 0; u <= NSPS; u++) {
+            const double turns = sum/NSPS;
+            if (u % PHB == 0) {
+                T->ph_cum[x][u/PHB] = (uint32_t)(int64_t)llround(turns*PHASE_TURN);
+                if (u) {
+                    const double h = PHB/2, m = middle - start, e = turns - start, bend = (e - 2.0*m)/(h*h), step = (m - bend*h*(h-1.0)/2.0)/h;
+                    T->ph_step[x][u/PHB-1] = (int32_t)lround(step*PHASE_TURN); T->ph_bend[x][u/PHB-1] = (int32_t)lround(bend*PHASE_TURN);
+                }
+                start = turns;
+            }
+            if (u % PHB == PHB/2) middle = turns;
             float bt = GFSK_BT, tt = ((float)(x*NSPS + u + 1) - PULSE_SYMBOLS/2.0f*(float)NSPS)/(float)NSPS;
             sum += gfsk_pulse(&bt, &tt);
         }
-        T->ph_cum[x][NSPS/PHB] = sum * TWO_PI/NSPS;
     }
+    for (int i = 0; i < WAVE_SIZE + WAVE_QUARTER; i++) T->sine[i] = (float)sin(TWO_PI*i/WAVE_SIZE);
     for (int i = 0; i < NSPS/RAMP_FRACTION; i++) T->ramp[i] = (float)((1.0 - cos(TWO_PI*i/(2.0*(NSPS/RAMP_FRACTION))))/2.0);
-    for (int r = 0; r < SUBD; r++) { T->flt_c[r] = (float)cos(TWO_PI*r/NFILT); T->flt_s[r] = (float)sin(TWO_PI*r/NFILT); }
-    for (int b = 0; b < SUBROT; b++) { T->rot_c[b] = cos(TWO_PI*b/SUBROT); T->rot_s[b] = sin(TWO_PI*b/SUBROT); }
+    for (int b = 0; b < SUBROT; b++) {
+        const double edge = TWO_PI*b/SUBROT, mid = edge + TWO_PI*0.5*(SUBD-1)/NFILT;
+        T->edge_c[b] = (float)cos(edge); T->edge_s[b] = (float)sin(edge); T->mid_c[b] = (float)cos(mid); T->mid_s[b] = (float)sin(mid);
+    }
     /* window cos^2(pi j/NFILT), |j| <= NFILT/2: its sum, and the correction for
      * the part of it that hangs over the ends of the frame */
     static double w[NFILT/2 + 2];                              /* w[j+1] = window at j >= -1 */
     double sumw = 0.0;
     for (int j = -NFILT/2; j <= NFILT/2; j++) { double c = cos(PI*j/NFILT); sumw += c*c; if (j >= -1) w[j+1] = c*c; }
-    T->filt_sum = sumw;
+    T->filt_scale = (float)(0.5/sumw);
     for (int e = 0; e < 2; e++) for (int q = 0; q <= SUBROT/2; q++) {
         int p = q*SUBD - e;                                    /* e=1: counted from the last sample */
         double tail = 0.0; for (int j = p; j <= NFILT/2; j++) tail += w[j+1];
-        T->filt_end[e][q] = 1.0/(1.0 - tail/sumw);
+        T->filt_end[e][q] = (float)(1.0/(1.0 - tail/sumw));
     }
 }
 

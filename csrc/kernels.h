@@ -22,20 +22,12 @@ typedef struct {
     float fwd[TRK_MODELS][NSYMBOLS][TRK_LEVELS][TRK_PHASES];
 } track_t;
 
-/* sums of one symbol for the subtraction filter: for each block of 16 samples of
- * y = x c*, {Re, Im} of sum y (twice), of sum y cos, and of sum y sin */
-typedef struct { float b[NSPS/SUBD][LANES]; } subsum_t;
-
 typedef struct {
-    /* |X(k)|^2, k=1..n, of a 3840-point real FFT from z = its 1920-point complex
+    /* |X(k)|^2, k=k0..k0+n-1, of a 3840-point real FFT from z = its 1920-point complex
      * FFT (even samples real, odd imaginary; z[1920] = z[0]), times scale */
-    void (*real_power)(const float *z, float *out, int n, float scale);
-    /* bins k0..k1-1 of the 192000-point real FFT from the 96000-point one */
-    void (*real_band)(const float *z, float *xr, float *xi, int k0, int k1);
-    /* energy of a band and of its change, per 16-bin block */
-    void (*band_change)(const float *ar, const float *ai, const float *br, const float *bi, int nblk, double *energy, double *change);
-    /* sync8 surface for bins i0..i1-1: best value and lag within +-10 and +-62 */
-    void (*sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2);
+    void (*real_power)(const float *z, float *out, int k0, int n, float scale);
+    /* sync8 surface for bins i0..i1-1 of the packed spectra: best value and lag within +-10 and +-62 */
+    void (*sync_bins)(const uint16_t *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2);
     /* Costas correlation power at sample i0, tones shifted by offset f */
     float (*sync_power)(const float *re, const float *im, int i0, int f);
     /* fills *d; stops after the 21 sync symbols if nsync <= 6 */
@@ -45,18 +37,19 @@ typedef struct {
     int  (*bp)(const float *llr, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt);
     /* order-3 ordered-statistics decoding */
     void (*osd)(const float *llr, const signed char *ap, signed char *cw, int *nhard, float *dmin);
-    /* unit phasor of symbol s of a transmission */
-    void (*tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, float *cr, float *ci);
-    void (*sub_sums)(const float *x, const float *cr, const float *ci, subsum_t *o);
-    /* filtered amplitude at the SUBBLK+1 block edges of the frame */
-    void (*sub_amplitude)(const subsum_t *sums, float *ar, float *ai);
-    /* y[0..NSPS) = x - 2 Re(amplitude * phasor), amplitude linear between block edges */
-    void (*sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai);
     /* channel tracker, see track_impl.h */
     float (*track_quick)(const demod_t *d);
     void  (*track_prepare)(const demod_t *d, const int *tone, track_t *T);
     float (*track)(track_t *T, int first, int last, const int *tone, const float *prior, float *llr);
 } ft8_kernels;
+/* a power as a 16-bit floating-point number and back; the error is at most 1/2048 */
+static inline uint16_t ft8_pack(float x) {
+    union { float f; uint32_t u; } v = {x};
+    if (v.u <= PACK_BASE) return 0;
+    uint32_t p = (v.u - PACK_BASE + (1u << (PACK_SHIFT-1))) >> PACK_SHIFT;
+    return (uint16_t)(p < PACK_MAX ? p : PACK_MAX);
+}
+static inline float ft8_unpack(uint16_t p) { union { uint32_t u; float f; } v = {((uint32_t)p << PACK_SHIFT) + PACK_BASE}; return v.f; }
 extern const ft8_kernels *ft8_kern;
 void ft8_kernels_init(void);
 #endif

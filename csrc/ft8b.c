@@ -31,24 +31,45 @@ void ft8b_prepare(const ft8b_env *E) {
 
 /* Cut the band f0-1.5 .. f0+8.5 tones out of the spectrum of the recording, move
  * f0 to zero and transform back: 2812 complex samples at 200 S/s, split into re
- * and im. */
-static void downsample(const ft8_state *S, float f0, float *re, float *im) {
-    ALIGNED_FFT(c, 2*NFFT_DS); ALIGNED_FFT(out, 2*NFFT_DS);
-    const float df = (float)FT8_FS/DS_NFFT1, baud = FT8_BAUD, *xr = S->xr[S->cur], *xi = S->xi[S->cur], *taper = ft8_tab.taper;
+ * and im. c: scratch, 2*NFFT_DS floats; re and im are made in out, which has as many. */
+static void downsample(const ft8_state *S, float f0, float *restrict c, float *restrict out, float **re, float **im) {
+    const float df = (float)FT8_FS/DS_NFFT1, baud = FT8_BAUD, *taper = ft8_tab.taper;
     int i0 = (int)floorf(f0/df + 0.5f), it = (int)floorf((f0 + BAND_ABOVE*baud)/df + 0.5f), ib = (int)floorf((f0 - BAND_BELOW*baud)/df + 0.5f);
     int k = it - ib + 1, neg = i0 - ib;                        /* the first neg bins are negative frequencies */
+    const float *x = S->band + 2*(ib - S->klo);
+    memcpy(c + 2*(NFFT_DS - neg), x, sizeof(float)*2*(size_t)neg);
+    memcpy(c, x + 2*neg, sizeof(float)*2*(size_t)(k - neg));
     memset(c + 2*(k - neg), 0, sizeof(float)*2*(NFFT_DS - k));
-    for (int part = 0; part < 2; part++) {
-        int q0 = part ? neg : 0, q1 = part ? k : neg; float *d = c + 2*(part ? -neg : NFFT_DS - neg);
-        for (int q = q0; q < q1; q++) { d[2*q] = xr[ib+q]; d[2*q+1] = xi[ib+q]; }
-    }
     for (int q = 0; q <= TAPER_BINS; q++) {                           /* both edges are tapered over 6.25 Hz */
         float tp = taper[TAPER_BINS-q]; int lo = (NFFT_DS - neg + q) % NFFT_DS, hi = k - 1 - q - neg;
         c[2*lo] *= tp; c[2*lo+1] *= tp; c[2*hi] *= tp; c[2*hi+1] *= tp;
     }
-    ft8_fft(FFT_CANDIDATE_INV, c, out);
+    ft8_fft_inv(FFT_CANDIDATE, c, out);
     const float fac = 1.0f/sqrtf((float)DS_NFFT1*NFFT_DS);
-    for (int m = 0; m < NP2; m++) { re[m] = out[2*m]*fac; im[m] = out[2*m+1]*fac; }
+    float *r = *re = out, *i = *im = out + NFFT_DS;
+    for (int m = 0; m < NP2; m++) { r[m] = c[2*m]*fac; i[m] = c[2*m+1]*fac; }
+}
+
+/* find the exact time and frequency of a candidate and demodulate it. Not inlined, so that its large buffers are off the
+ * stack before the error correction, which needs some of its own. */
+static __attribute__((noinline)) void demodulate(const ft8b_env *E, float *f1, float *xdt, demod_t *D) {
+    const ft8_state *S = E->S;
+    const float fs2 = (float)FT8_FS/NDOWN, dt2 = 1.0f/fs2;
+    ALIGNED_FFT(c, 2*NFFT_DS); ALIGNED_FFT(out, 2*NFFT_DS); float *re, *im;
+
+    /* time within +-50 ms, then frequency within +-2.5 Hz */
+    downsample(S, *f1, c, out, &re, &im);
+    int i0 = (int)floorf((*xdt + NOMINAL_START)*fs2 + 0.5f), ibest = 0, fbest = NDELF/2;
+    float smax = 0.0f;
+    for (int i = i0-TIME_SEARCH; i <= i0+TIME_SEARCH; i++) { float s = ft8_kern->sync_power(re, im, i, NDELF/2); if (s > smax) { smax = s; ibest = i; } }
+    smax = 0.0f;
+    for (int f = 0; f < NDELF; f++) { float s = ft8_kern->sync_power(re, im, ibest, f); if (s > smax) { smax = s; fbest = f; } }
+    if (fbest != NDELF/2) { *f1 = *f1 + (fbest - NDELF/2)*FREQ_STEP; downsample(S, *f1, c, out, &re, &im); }
+    /* time again, within +-20 ms */
+    smax = NEGH; int at = ibest;
+    for (int i = ibest-TIME_REFINE; i <= ibest+TIME_REFINE; i++) { float s = ft8_kern->sync_power(re, im, i, NDELF/2); if (s > smax) { smax = s; at = i; } }
+    *xdt = (at - 1)*dt2;
+    ft8_kern->demod(re, im, at, D);
 }
 
 /* A-priori decoding: fix the message bits that are implied by the state of the
@@ -174,30 +195,14 @@ static int believable(const demod_t *D, const int *itone, const signed char *apm
     return message - any - (float)LN2*(float)unknown >= -TRK_CHECK_SLACK - TRK_CHECK_SHARE*any;
 }
 
-void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
-    const ft8_state *S = E->S;
-    const float fs2 = (float)FT8_FS/NDOWN, dt2 = 1.0f/fs2;
-    ALIGNED_FFT(re, NP2 + LANES); ALIGNED_FFT(im, NP2 + LANES);
+/* T: memory for the channel tracker, if it is used */
+static void decode(const ft8b_env *E, float f1, float xdt, float xbase, track_t *T, ft8b_result *R) {
     memset(R, 0, sizeof *R);
     memset(R->msg37, ' ', MSGLEN);
     R->xsnr = SNR_NONE; R->tried = TRY_FAIL;
-
-    /* time within +-50 ms, then frequency within +-2.5 Hz */
-    downsample(S, f1, re, im);
-    int i0 = (int)floorf((xdt + NOMINAL_START)*fs2 + 0.5f), ibest = 0, fbest = NDELF/2;
-    float smax = 0.0f;
-    for (int i = i0-TIME_SEARCH; i <= i0+TIME_SEARCH; i++) { float s = ft8_kern->sync_power(re, im, i, NDELF/2); if (s > smax) { smax = s; ibest = i; } }
-    smax = 0.0f;
-    for (int f = 0; f < NDELF; f++) { float s = ft8_kern->sync_power(re, im, ibest, f); if (s > smax) { smax = s; fbest = f; } }
-    if (fbest != NDELF/2) { f1 = f1 + (fbest - NDELF/2)*FREQ_STEP; downsample(S, f1, re, im); }
-    /* time again, within +-20 ms */
-    smax = NEGH; int at = ibest;
-    for (int i = ibest-TIME_REFINE; i <= ibest+TIME_REFINE; i++) { float s = ft8_kern->sync_power(re, im, i, NDELF/2); if (s > smax) { smax = s; at = i; } }
-    ibest = at; xdt = (ibest - 1)*dt2;
-    R->f1 = f1; R->xdt = xdt;
-
     demod_t D;
-    ft8_kern->demod(re, im, ibest, &D);
+    demodulate(E, &f1, &xdt, &D);
+    R->f1 = f1; R->xdt = xdt;
     if (D.nsync <= NSYNC_REJECT) { R->tried = TRY_SYNC_FAIL; return; }
 
     int nap = 0, first = 0;
@@ -206,7 +211,7 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     static const signed char order[NLLR+1] = {0, TRK_LLR, 1, 2, 3};
     const int nllr = !E->track ? NLLR : E->ndeep >= DEPTH_DEEP ? NLLR+1 : 2;
     if (ft8b_known_bits(E)) { nap = E->lapcqonly ? 1 : nappasses[E->nQSOProgress]; R->tried = 0; }
-    float tracked[NBIT_PAD]; ALIGNED_LOCAL(track_t, T, E->track ? 1 : 0);
+    float tracked[NBIT_PAD];
     if (E->track) {                                            /* is there a signal at all? */
         int none = ft8_kern->track_quick(&D) < TRK_QUICK;
         if (!none) { ft8_kern->track_prepare(&D, NULL, T); none = ft8_kern->track(T, TRK_FAST, TRK_FAST+1, NULL, NULL, NULL) < TRK_FIRST; }
@@ -235,13 +240,14 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         int n3 = 4*cw[N3_BIT] + 2*cw[N3_BIT+1] + cw[N3_BIT+2], i3 = 4*cw[I3_BIT] + 2*cw[I3_BIT+1] + cw[I3_BIT+2];
         if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) continue;
         if (!unpack77_check(R->c77, E->ctx)) continue;
-        get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
-        if (E->track && R->nharderrors > TRK_CHECK_ERRORS && !believable(&D, R->itone, apmask, T)) {
+        int itone[NSYMBOLS];
+        get_ft8_tones_from_77bits(cw, itone, E->ctx);
+        if (E->track && R->nharderrors > TRK_CHECK_ERRORS && !believable(&D, itone, apmask, T)) {
             ft8_kern->track_prepare(&D, NULL, T);              /* as it was */
             continue;
         }
         float xsig = 0.0f, xnoi = 0.0f;
-        for (int k = 0; k < NSYMBOLS; k++) { xsig += D.s2[k][R->itone[k]]; xnoi += D.s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
+        for (int k = 0; k < NSYMBOLS; k++) { R->itone[k] = (signed char)itone[k]; xsig += D.s2[k][itone[k]]; xnoi += D.s2[k][(itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }
         float arg = E->nagain ? xsig/xnoi - 1.0f : xsig/xbase/SNR_NOISE_SCALE - 1.0f;
         R->xsnr = DB_PER_BEL*log10f(arg > SNR_RATIO_MIN ? arg : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
         R->tried = 0;
@@ -250,4 +256,10 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         R->ok = 1;
         return;
     }
+}
+
+void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
+    track_t *T = E->track ? ft8_alloc(sizeof *T) : NULL;       /* 400 KB: too much for a small stack */
+    decode(E, f1, xdt, xbase, T, R);
+    if (T) ft8_free(T);
 }

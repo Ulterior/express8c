@@ -90,42 +90,19 @@ KIN void KN(recombine)(const float *z, int m, int k, VF wr, VF wi, VF *xr, VF *x
     *xr = er + (wr*dr - wi*di);
     *xi = ei + (wr*di + wi*dr);
 }
-KFN void KN(real_power)(const float *z, float *out, int n, float scale) {
+KFN void KN(real_power)(const float *z, float *out, int k0, int n, float scale) {
     const float *twr = ft8_tab.tw3840r, *twi = ft8_tab.tw3840i;
     const VF sc = VSET(0.25f*scale);
-    int k = 1;
-    for (; k + VL - 1 <= n; k += VL) {
+    int k = k0; const int end = k0 + n; out -= k0;
+    for (; k + VL <= end; k += VL) {
         VF xr, xi; KN(recombine)(z, NH_SPEC, k, VLD(twr + k), VLD(twi + k), &xr, &xi);
-        VST(out + k - 1, (xr*xr + xi*xi)*sc);
+        VST(out + k, (xr*xr + xi*xi)*sc);
     }
-    for (; k <= n; k++) {
+    for (; k < end; k++) {
         const float *a = z + 2*k, *b = z + 2*(NH_SPEC - k);
         float er = a[0]+b[0], ei = a[1]-b[1], dr = a[1]+b[1], di = b[0]-a[0];
         float xr = er + (twr[k]*dr - twi[k]*di), xi = ei + (twr[k]*di + twi[k]*dr);
-        out[k-1] = (xr*xr + xi*xi)*(0.25f*scale);
-    }
-}
-KFN void KN(real_band)(const float *z, float *xr, float *xi, int k0, int k1) {   /* k0, k1: multiples of TW_FINE */
-    const ft8_tables *T = &ft8_tab;
-    const VF half = VSET(0.5f);
-    for (int a = k0 >> TW_FINE_BITS; a < (k1 + TW_FINE-1) >> TW_FINE_BITS; a++) {
-        VF ar = VSET(T->twAr[a]), ai = VSET(T->twAi[a]);
-        for (int b = 0; b < TW_FINE; b += VL) {
-            VF br = VLD(T->twBr + b), bi = VLD(T->twBi + b), vr, vi;
-            int k = (a << TW_FINE_BITS) + b;
-            KN(recombine)(z, DS_NFFT1/2, k, ar*br - ai*bi, ar*bi + ai*br, &vr, &vi);
-            VST(xr + k, vr*half); VST(xi + k, vi*half);
-        }
-    }
-}
-KFN void KN(band_change)(const float *ar, const float *ai, const float *br, const float *bi, int nblk, double *energy, double *change) {
-    for (int b = 0; b < nblk; b++) {
-        v8f e = SET8(0.0f), d = SET8(0.0f);
-        for (int t = 0; t < DS_BLK; t += LANES) {
-            v8f r = LD8(ar + DS_BLK*b + t), i = LD8(ai + DS_BLK*b + t), dr = r - LD8(br + DS_BLK*b + t), di = i - LD8(bi + DS_BLK*b + t);
-            e += r*r + i*i; d += dr*dr + di*di;
-        }
-        energy[b] = KN(hsum)(e); change[b] = KN(hsum)(d);
+        out[k] = (xr*xr + xi*xi)*(0.25f*scale);
     }
 }
 
@@ -134,7 +111,7 @@ KFN void KN(band_change)(const float *ar, const float *ai, const float *br, cons
  * For each lag j the 21 sync tones are compared with the mean of the 7 tones of
  * their symbols. All bins of a block are done together, lag by lag, and only the
  * running maxima are kept, so there is no surface array to store and re-read. */
-KFN void KN(sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2) {
+KFN void KN(sync_bins)(const uint16_t *s, int ld, int i0, int i1, float *red, int *jpeak, float *red2, int *jpeak2) {
     enum { W = SYNC_ROW, NV = SYNC_BLOCK/LANES };
     const ft8_tables *T = &ft8_tab;
     const v8f six = SET8((float)(NCOSTAS-1));
@@ -142,12 +119,11 @@ KFN void KN(sync_bins)(const float *s, int ld, int i0, int i1, float *red, int *
     ALIGNED_LOCAL(float, tone, (NHSYM+1)*SYNC_BLOCK);
     memset(loc + NHSYM*W, 0, sizeof(float)*W); memset(tone + NHSYM*SYNC_BLOCK, 0, sizeof(float)*SYNC_BLOCK);
     for (int ib = i0; ib < i1; ib += SYNC_BLOCK) {
-        int nb = i1 - ib < SYNC_BLOCK ? i1 - ib : SYNC_BLOCK;
-        for (int m = 0; m < NHSYM; m++) {                      /* s is 1-based in i and m */
-            const float *src = s + (size_t)m*ld + ib - 1; float *d = loc + m*W;
-            int have = ld - (ib - 1); if (have > W) have = W;
-            if (have == W) { for (int t = 0; t < W; t += LANES) ST8(d + t, LD8(src + t)); }
-            else for (int t = 0; t < W; t++) d[t] = t < have ? src[t] : 0.0f;
+        int nb = i1 - ib < SYNC_BLOCK ? i1 - ib : SYNC_BLOCK, have = ld - ib < W ? ld - ib : W;
+        for (int m = 0; m < NHSYM; m++) {
+            const uint16_t *src = s + (size_t)m*ld + ib; float *d = loc + m*W;
+            for (int t = 0; t < have; t++) d[t] = ft8_unpack(src[t]);
+            for (int t = have; t < W; t++) d[t] = 0.0f;
             for (int t = 0; t < SYNC_BLOCK; t += LANES) {
                 v8f sm = SET8(0.0f); for (int p = 0; p < NCOSTAS; p++) sm = sm + LD8(d + t + 2*p);
                 ST8(tone + m*SYNC_BLOCK + t, sm);
@@ -576,97 +552,10 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     #undef PAR
 }
 
-/* ==== signal subtraction =================================================== */
-KIN void KN(sincos8)(v8f x, v8f *s, v8f *c) {                  /* 0 <= x < 200 */
-    v8i n = __builtin_convertvector(x*SET8(TWO_OVER_PI) + SET8(0.5f), v8i);
-    v8f k = __builtin_convertvector(n, v8f);
-    x = ((x - k*SET8(HALF_PI_A)) - k*SET8(HALF_PI_B)) - k*SET8(HALF_PI_C);
-    v8f y = x*x;
-    v8f sp = x + x*y*(SET8(SIN_X3) + y*(SET8(SIN_X5) + y*SET8(SIN_X7)));
-    v8f cp = SET8(1.0f) + y*SET8(COS_X2) + y*y*(SET8(COS_X4) + y*(SET8(COS_X6) + y*SET8(COS_X8)));
-    v8i sw = -(n & 1);
-    v8f sn = SEL8(sw, cp, sp), cs = SEL8(sw, sp, cp);
-    *s = (v8f)((v8i)sn ^ ((n & 2) << SIGN_SHIFT));
-    *c = (v8f)((v8i)cs ^ (((n + 1) & 2) << SIGN_SHIFT));
-}
-KFN void KN(tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, float *cr, float *ci) {
-    const ft8_tables *T = &ft8_tab;
-    static const float ramp8[PHB] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31};
-    const v8f w = SET8((float)w0), tp = SET8((float)tprev), tc = SET8((float)tcur), tn = SET8((float)tnext);
-    for (int b = 0; b < NSPS/PHB; b++) {
-        /* phase at the block start in double, then small float increments */
-        double p = ph0 + w0*(b*PHB) + tprev*T->ph_cum[2][b] + tcur*T->ph_cum[1][b] + tnext*T->ph_cum[0][b];
-        p -= TWO_PI*(double)(long long)(p*ONE_OVER_TWO_PI);
-        const v8f base = SET8((float)p);
-        for (int t = 0; t < PHB; t += LANES) {
-            int u = b*PHB + t; v8f s, c;
-            v8f x = base + (w*LD8(ramp8 + t) + (tp*LD8(T->ph_dev[2] + u) + tc*LD8(T->ph_dev[1] + u) + tn*LD8(T->ph_dev[0] + u)));
-            KN(sincos8)(x, &s, &c);
-            ST8(cr + u, c); ST8(ci + u, s);
-        }
-    }
-}
-KFN void KN(sub_sums)(const float *x, const float *cr, const float *ci, subsum_t *o) {
-    const v8f c0 = LD8(ft8_tab.flt_c), c1 = LD8(ft8_tab.flt_c + LANES), s0 = LD8(ft8_tab.flt_s), s1 = LD8(ft8_tab.flt_s + LANES);
-    for (int b = 0; b < NSPS/SUBD; b++) {
-        int i = b*SUBD;
-        v8f d0 = LD8(x + i), d1 = LD8(x + i + LANES);
-        v8f r0 = d0*LD8(cr + i), r1 = d1*LD8(cr + i + LANES), q0 = -d0*LD8(ci + i), q1 = -d1*LD8(ci + i + LANES);
-        v8f h1 = KN(hadd)(r0 + r1, q0 + q1), h2 = KN(hadd)(r0*c0 + r1*c1, q0*c0 + q1*c1), h3 = KN(hadd)(r0*s0 + r1*s1, q0*s0 + q1*s1);
-        u8f a, z; a.v = KN(hadd)(h1, h1); z.v = KN(hadd)(h2, h3);
-        ST4(o->b[b], a.q[0] + a.q[1]); ST4(o->b[b] + 4, z.q[0] + z.q[1]);
-    }
-}
-KFN void KN(sub_amplitude)(const subsum_t *sums, float *ar, float *ai) {
-    enum { NB = NSPS/SUBD, H = SUBROT/2, RING = SUBROT + 1 };
-    typedef double v4d __attribute__((vector_size(32))); typedef double v4du __attribute__((vector_size(32), aligned(8), may_alias));
-    typedef double v2d __attribute__((vector_size(16)));
-    typedef union { v4d v; v2d h[2]; double d[4]; } u4d;
-    const ft8_tables *T = &ft8_tab;
-    double ring[RING][LANES];                                  /* the running totals at the last RING edges */
-    v4d r0 = {0,0,0,0}, r1 = r0;                               /* sum y, sum y;  sum y cos, sum y sin */
-    int slot = 0, rot = 0, orot = SUBROT - H;                  /* e mod RING, e mod SUBROT, (e-H) mod SUBROT */
-    for (int e = 0; e <= SUBBLK + H; e++) {                    /* the totals now cover blocks 0..e-1 */
-        *(v4du *)ring[slot] = r0; *(v4du *)(ring[slot] + 4) = r1;
-        int q = e - H;                                         /* the output at edge q takes blocks q-H .. q+H-1 */
-        if (q >= 0) {
-            u4d w0 = {r0}, w1 = {r1};
-            if (q >= H) { int o = slot + 1 == RING ? 0 : slot + 1; w0.v -= *(v4du *)ring[o]; w1.v -= *(v4du *)(ring[o] + 4); }
-            double c = T->rot_c[orot], s = T->rot_s[orot], g = 0.5/T->filt_sum;
-            if (q <= H) g *= T->filt_end[0][q];
-            if (SUBBLK - q <= H) g *= T->filt_end[1][SUBBLK - q];
-            u4d y; y.h[0] = (v2d){g, g}*(w0.h[0] + (v2d){c, c}*w1.h[0] + (v2d){s, s}*w1.h[1]);
-            ar[q] = (float)y.d[0]; ai[q] = (float)y.d[1];
-        }
-        if (e < SUBBLK) {
-            const float *b = sums[e/NB].b[e % NB]; double c = T->rot_c[rot], s = T->rot_s[rot];
-            v4d b1 = {b[4], b[5], b[6], b[7]}, turned = {-(double)b[6], -(double)b[7], b[4], b[5]};
-            r0 += (v4d){b[0], b[1], 0.0, 0.0};
-            r1 += (v4d){c, c, c, c}*b1 + (v4d){s, s, s, s}*turned;
-        }
-        if (++slot == RING) slot = 0;
-        if (++rot == SUBROT) rot = 0;
-        if (++orot == SUBROT) orot = 0;
-    }
-}
-KFN void KN(sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai) {
-    static const float f16[SUBD] = {0,.0625f,.125f,.1875f,.25f,.3125f,.375f,.4375f,.5f,.5625f,.625f,.6875f,.75f,.8125f,.875f,.9375f};
-    const v8f two = SET8(2.0f);
-    for (int b = 0; b < NSPS/SUBD; b++) {
-        v8f r0 = SET8(ar[b]), dr = SET8(ar[b+1] - ar[b]), q0 = SET8(ai[b]), dq = SET8(ai[b+1] - ai[b]);
-        for (int t = 0; t < SUBD; t += LANES) {
-            int i = b*SUBD + t; v8f f = LD8(f16 + t);
-            v8f zr = (r0 + dr*f)*LD8(cr + i) - (q0 + dq*f)*LD8(ci + i);
-            ST8(y + i, LD8(x + i) - two*zr);
-        }
-    }
-}
-
 #include "track_impl.h"
 
 static const ft8_kernels KN(kernels) = {
-    KN(real_power), KN(real_band), KN(band_change), KN(sync_bins), KN(sync_power), KN(demod),
-    KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply),
+    KN(real_power), KN(sync_bins), KN(sync_power), KN(demod), KN(bp), KN(osd),
     KN(track_quick), KN(track_prepare), KN(track)
 };
 
