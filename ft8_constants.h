@@ -6,6 +6,7 @@
  *   3  decoder settings        7  command line, files and exit codes
  *   4  implementation limits   8  spectrogram and PNG
  *                              9  mathematics
+ *                             10  KiwiSDR example, in examples/raspberrypi-kiwi
  *
  * These are #defines, so that they can be used as array bounds and in either
  * integer or floating-point arithmetic. Changing a value in groups 1, 2, 5 or 6
@@ -868,5 +869,107 @@
 #define BITS_NIBBLES   0x0F0F0F0F0F0F0F0FULL
 #define BITS_BYTES     0x0101010101010101ULL
 #define BITS_LOW_HALF  0x00000000FFFFFFFFULL    /* start of a 64x64 bit transposition */
+
+/* ==== 10  KiwiSDR example, in examples/raspberrypi-kiwi ==================== */
+
+/* command line */
+#define KIWI_OPT_DEPTH     "--depth"
+#define KIWI_OPT_LIST      "--list"
+#define KIWI_OPT_USER      "--user"
+#define KIWI_OPT_PASSWORD  "--password"
+#define KIWI_OPT_CENTRE    "--cf"
+#define KIWI_OPT_WIDTH     "--bw"
+#define KIWI_OPT_SAVE      "--save"
+#define KIWI_OPT_HELP      "--help"
+#define KIWI_FREQ_DEFAULT  14074.0  /* kHz, FT8 on 20 m                        */
+#define KIWI_FREQ_MIN        100.0
+#define KIWI_FREQ_MAX      32000.0
+#define KIWI_CENTRE_DEFAULT 1500    /* Hz above the dial frequency             */
+#define KIWI_WIDTH_DEFAULT  2400
+#define KIWI_WIDTH_MIN       100
+#define KIWI_PASSBAND_MAX   6000    /* half the sample rate                    */
+#define KIWI_USER_DEFAULT  "express8c"  /* shown in the receiver's list of users */
+#define KIWI_LIST_FILE     "kiwi_receivers.txt"                 /* next to the program ... */
+#define KIWI_LIST_SOURCE   "examples/raspberrypi-kiwi/" KIWI_LIST_FILE  /*   ... or here */
+#define KIWI_SAVE_NAME     "/%y%m%d_%H%M%S" EXT_WAV   /* start of the slot, UTC */
+#define KIWI_DEPTH_DEFAULT DEPTH_DEEP
+#define KIWI_ROW           "%02d%02d%02d %4d %5.1f %5.0f ~  %s\n"  /* as in WSJT-X */
+
+/* sizes */
+#define KIWI_HOST_LEN       256
+#define KIWI_URL_LEN        512
+#define KIWI_NAME_LEN        64     /* user name, password                     */
+#define KIWI_LABEL_LEN      280     /* host:port                               */
+#define KIWI_REASON_LEN     900
+#define KIWI_COMMAND_LEN    320
+#define KIWI_MSG_LEN       2048
+#define KIWI_CHUNK         2048     /* samples handled at a time               */
+#define KIWI_LIST_GROW      256     /* receivers                               */
+#define KIWI_QUEUE            2     /* slots that wait to be decoded           */
+
+/* times */
+#define SLOT_SECONDS         15
+#define MS_PER_S           1000
+#define NS_PER_MS       1000000
+#define KIWI_STEP_MS        100     /* wait at most this long for the network  */
+#define KIWI_KEEPALIVE_MS  1000
+#define KIWI_CONNECT_MS   30000     /* lookup, connection and login            */
+#define KIWI_CONNECT_LIST_MS 10000  /*   ... with others left to try           */
+#define KIWI_STALL_MS     10000     /* no audio for this long: reconnect       */
+#define KIWI_BACKOFF_MIN_MS 2000    /* pauses between attempts, doubled each time */
+#define KIWI_BACKOFF_MAX_MS 60000
+#define KIWI_ADDRESS_MS    5000     /* the receiver looks up its own address   */
+#define KIWI_BUSY_MS      30000     /* the receiver is full or down            */
+#define KIWI_UPDATE_MS    60000     /* the receiver updates its database       */
+#define KIWI_REDIRECT_MS   2000
+#define KIWI_MOVE_ON_MS    1000     /* before the next receiver of the list    */
+#define KIWI_PASS_MS      60000     /* before the list is tried again          */
+#define KIWI_MAX_REDIRECTS    3
+/* when audio arrives, against the number of samples; s */
+#define KIWI_GAP_S          1.0     /* all of a window later than this: audio is missing ... */
+#define KIWI_DRIFT_S      0.010     /*   ... or than this: the receiver's clock is slow */
+#define KIWI_WINDOW_MS     3000
+#define KIWI_SLIP_S         0.2     /* within a slot, corrections up to this wait for the next one */
+#define KIWI_FLUSH_S        3.0     /* a slot is closed this long after its end */
+#define KIWI_COVER_MIN     0.75     /* part of a slot that has to be there     */
+
+/* protocol of the KiwiSDR */
+#define KIWI_PORT          8073
+#define HTTP_PORT            80
+#define HTTPS_PORT          443
+#define MAX_PORT          65535
+#define KIWI_TAG_LEN          3     /* "SND" or "MSG"                          */
+#define KIWI_SND_HEADER       7     /* flags, sequence number, S-meter         */
+#define KIWI_SND_METER        5     /* byte offset of the S-meter              */
+#define KIWI_FLAG_STEREO   0x08
+#define KIWI_FLAG_ADPCM    0x10
+#define KIWI_FLAG_LITTLE   0x80     /* little-endian samples                   */
+#define KIWI_METER_SCALE    0.1     /* S-meter in dBm                          */
+#define KIWI_METER_ZERO  (-127.0)
+#define ADPCM_STEPS          89
+#define ADPCM_CODES          16
+
+/* WebSocket, RFC 6455 */
+#define WS_KEY_BYTES         16
+#define WS_KEY_LEN           25     /* in base 64, with the final NUL          */
+#define WS_BUFFER         65536
+#define WS_SEND_MAX        1024
+#define WS_FINAL           0x80     /* first byte of a frame: last of its message */
+#define WS_OPCODE          0x0f
+#define WS_MASKED          0x80     /* second byte                             */
+#define WS_LENGTH          0x7f
+#define WS_LENGTH_16        126     /*   ... the length follows in 2 bytes     */
+#define WS_LENGTH_64        127     /*   ... in 8 bytes                        */
+#define WS_MASK_LEN           4
+#define WS_OP_CONTINUE        0
+#define WS_OP_TEXT            1
+#define WS_OP_BINARY          2
+#define WS_OP_CLOSE           8
+#define WS_OP_PING            9
+#define WS_OP_PONG           10
+#define HTTP_SWITCHING      101
+#define HTTP_REDIRECT       300
+#define HTTP_ERROR          400
+#define HTTP_LINE_LEN        80     /* of an answer that is shown              */
 
 #endif

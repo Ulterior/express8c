@@ -1,0 +1,179 @@
+/* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
+/* raspberrypi_kiwi.c -- decode FT8 live from a KiwiSDR receiver on the internet and print the messages.
+ *
+ *   raspberrypi-kiwi [address] [frequency in kHz] [options]
+ *
+ * The main thread looks after the network. A second thread decodes, and keeps one decode context for all slots,
+ * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr. */
+#include <pthread.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include "../../csrc/pool.h"
+#include "../../decode_ft8.h"
+#include "../../ft8_constants.h"
+#include "../../wav.h"
+#include "kiwi.h"
+
+typedef struct { kiwi_slot info; int16_t samples[NMAX]; } job;
+static struct {
+    pthread_mutex_t lock; pthread_cond_t changed;
+    job wait[KIWI_QUEUE]; int first, count; bool stop;
+    int depth; bool extra_deep; const char *save_dir;
+} D = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .depth = KIWI_DEPTH_DEFAULT};
+
+static volatile sig_atomic_t interrupted;
+static void on_signal(int s) { (void)s; interrupted = 1; }
+
+static double seconds(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + NS_TO_S*(double)t.tv_nsec;
+}
+
+static void save(const job *j, const struct tm *utc) {
+    char path[PATH_LEN], name[KIWI_NAME_LEN];
+    strftime(name, sizeof name, KIWI_SAVE_NAME, utc);
+    snprintf(path, sizeof path, "%s%s", D.save_dir, name);
+    FILE *f = fopen(path, "wb");
+    bool ok = f && write_wav_header(f, 1, FT8_FS, NMAX) == 0;
+    for (int i = 0; ok && i < NMAX; i++) ok = putc(j->samples[i] & 0xff, f) != EOF && putc(j->samples[i] >> 8 & 0xff, f) != EOF;
+    if (f && fclose(f) != 0) ok = false;
+    if (!ok) fprintf(stderr, "cannot write %s\n", path);
+}
+
+static void decode(job *j) {
+    static decodeResult found[MAXDECODES];
+    decodeArray out = {0, MAXDECODES, found};
+    decodeParamsFT8 p;
+    set_default_decode_ft8_params(&p);
+    p.audio_samples = j->samples;
+    p.ndepth = D.depth; p.extra_deep = D.extra_deep;
+    p.nfa = BAND_LOW; p.nfb = BAND_HIGH;
+
+    struct tm utc; time_t start = (time_t)j->info.utc;
+    gmtime_r(&start, &utc);
+    if (D.save_dir) save(j, &utc);
+    const double t0 = seconds();
+    if (decode_ft8(&p, &out) != 0) { fprintf(stderr, "decoding failed\n"); return; }
+    fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm  %zu message%s in %.2f s", utc.tm_hour, utc.tm_min, utc.tm_sec,
+            j->info.receiver, j->info.level_dbm, out.cnt, out.cnt == 1 ? "" : "s", seconds() - t0);
+    if (j->info.coverage < 0.995) fprintf(stderr, "  (%.0f%% of the slot received)", 100*j->info.coverage);
+    fputc('\n', stderr);
+    for (size_t i = 0; i < out.cnt; i++)
+        printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, found[i].snr, found[i].dr, found[i].freq, found[i].decoded);
+    fflush(stdout);
+}
+
+static void *decoder(void *arg) {
+    static job now;
+    void *ctx = NULL; float unused = 0;
+    (void)arg;
+    new_decode_context(&ctx, &unused);
+    decode_context_set_for_thread(ctx);
+    pthread_mutex_lock(&D.lock);
+    for (;;) {
+        while (!D.count && !D.stop) pthread_cond_wait(&D.changed, &D.lock);
+        if (D.stop) break;
+        now = D.wait[D.first];
+        D.first = (D.first + 1) % KIWI_QUEUE; D.count--;
+        pthread_mutex_unlock(&D.lock);
+        decode(&now);
+        pthread_mutex_lock(&D.lock);
+    }
+    pthread_mutex_unlock(&D.lock);
+    destroy_decode_context(&ctx);
+    return NULL;
+}
+
+static void on_slot(const int16_t samples[NMAX], const kiwi_slot *slot) {
+    pthread_mutex_lock(&D.lock);
+    if (D.count == KIWI_QUEUE) fprintf(stderr, "decoding takes too long, a slot is left out; try a lower " KIWI_OPT_DEPTH "\n");
+    else {
+        job *j = &D.wait[(D.first + D.count++) % KIWI_QUEUE];
+        j->info = *slot;
+        memcpy(j->samples, samples, sizeof j->samples);
+        pthread_cond_signal(&D.changed);
+    }
+    pthread_mutex_unlock(&D.lock);
+}
+
+/* the list is next to the program, or in its folder in the sources */
+static int load_list(const char *argv_list) {
+    if (argv_list) {
+        int n = kiwi_load_list(argv_list);
+        if (n < 0) fprintf(stderr, "cannot read %s\n", argv_list);
+        return n;
+    }
+    static const char *const place[] = {KIWI_LIST_FILE, KIWI_LIST_SOURCE};
+    char path[PATH_LEN];
+    ssize_t len = readlink("/proc/self/exe", path, sizeof path - 1);
+    path[len > 0 ? len : 0] = '\0';
+    char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    for (size_t i = 0; i < sizeof place/sizeof *place; i++) {
+        snprintf(name, sizeof path - (size_t)(name - path), "%s", place[i]);
+        if (kiwi_load_list(path) >= 0) return 0;
+    }
+    return 0;                          /* fine with an address; kiwi_start tells if there is none */
+}
+
+static int usage(FILE *f, const char *prog, int status) {
+    fprintf(f, "usage: %s [address] [frequency in kHz] [options]\n\n"
+        "Decodes FT8 live from a KiwiSDR receiver on the internet, until Ctrl+C.\n"
+        "Without an address it takes receivers from " KIWI_LIST_FILE ", in random order.\n"
+        "It also goes on to those when the given receiver fails. Default: %.0f kHz.\n\n"
+        "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
+        "  " OPT_EXTRA_DEEP "     search longer for weak signals\n"
+        "  " KIWI_OPT_LIST " FILE      another list of receivers, one address per line\n"
+        "  " KIWI_OPT_USER " NAME      name in the receiver's list of users (" KIWI_USER_DEFAULT ")\n"
+        "  " KIWI_OPT_PASSWORD " PW    password for the given address\n"
+        "  " KIWI_OPT_CENTRE " HZ, " KIWI_OPT_WIDTH " HZ  centre and width of the passband (%d, %d)\n"
+        "  " KIWI_OPT_SAVE " FOLDER    also save every slot as a WAV file\n",
+        prog, KIWI_FREQ_DEFAULT, KIWI_DEPTH_DEFAULT, KIWI_CENTRE_DEFAULT, KIWI_WIDTH_DEFAULT);
+    return status;
+}
+
+int main(int argc, char **argv) {
+    kiwi_config cfg = {.centre_hz = KIWI_CENTRE_DEFAULT, .width_hz = KIWI_WIDTH_DEFAULT, .user = KIWI_USER_DEFAULT};
+    const char *list = NULL;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i+1] : NULL;
+        char *end; const double number = strtod(a, &end);
+        const bool numeric = a[0] >= '0' && a[0] <= '9' && !*end;
+        if (!strcmp(a, KIWI_OPT_HELP) || !strcmp(a, "-h")) return usage(stdout, argv[0], EXIT_OK);
+        else if (!strcmp(a, OPT_EXTRA_DEEP)) D.extra_deep = true;
+        else if (v && !strcmp(a, KIWI_OPT_DEPTH))    { D.depth = atoi(v); i++; }
+        else if (v && !strcmp(a, KIWI_OPT_LIST))     { list = v; i++; }
+        else if (v && !strcmp(a, KIWI_OPT_USER))     { snprintf(cfg.user, sizeof cfg.user, "%s", v); i++; }
+        else if (v && !strcmp(a, KIWI_OPT_PASSWORD)) { snprintf(cfg.password, sizeof cfg.password, "%s", v); i++; }
+        else if (v && !strcmp(a, KIWI_OPT_CENTRE))   { cfg.centre_hz = atoi(v); i++; }
+        else if (v && !strcmp(a, KIWI_OPT_WIDTH))    { cfg.width_hz = atoi(v); i++; }
+        else if (v && !strcmp(a, KIWI_OPT_SAVE))     { D.save_dir = v; i++; }
+        else if (numeric && cfg.freq_khz == 0 && number > 0) cfg.freq_khz = number;
+        else if (!numeric && a[0] && a[0] != '-' && !cfg.address[0]) snprintf(cfg.address, sizeof cfg.address, "%s", a);
+        else { fprintf(stderr, "cannot use \"%s\"\n", a); return usage(stderr, argv[0], EXIT_USAGE); }
+    }
+    if (D.depth < DEPTH_FAST || D.depth > DEPTH_DEEP) { fprintf(stderr, "the depth is 1, 2 or 3\n"); return EXIT_USAGE; }
+    if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
+    if (load_list(list) < 0) return EXIT_BAD_INPUT;
+
+    struct sigaction act = {.sa_handler = on_signal, .sa_flags = (int)SA_RESETHAND};    /* a second Ctrl+C ends it at once */
+    sigaction(SIGINT, &act, NULL);
+    sigaction(SIGTERM, &act, NULL);
+    if (kiwi_start(&cfg, on_slot) != 0) { kiwi_stop(); return EXIT_USAGE; }
+
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, decoder, NULL) != 0) { fprintf(stderr, "cannot start a thread\n"); return EXIT_BAD_INPUT; }
+    int status = EXIT_OK;
+    while (!interrupted) if (kiwi_step() != 0) { status = EXIT_BAD_INPUT; break; }
+
+    kiwi_stop();
+    pthread_mutex_lock(&D.lock); D.stop = true; pthread_cond_signal(&D.changed); pthread_mutex_unlock(&D.lock);
+    pthread_join(thread, NULL);
+    ft8_pool_stop();
+    return status;
+}

@@ -5,7 +5,7 @@
 #   sudo apt-get install gcc libfftw3-dev      (Debian, Ubuntu)
 #   ./build_linux.sh
 #
-# Builds express8c_decode_c and express8c_encode.
+# Builds express8c_decode_c, express8c_encode and examples/raspberrypi-kiwi/raspberrypi-kiwi.
 #
 # Environment:
 #   FT8_THREADS=N   decoder threads (default 4). 1 builds without threading.
@@ -36,3 +36,4 @@ build_all ""
 echo
 echo "  ./express8c_decode_c wavs/240822_182015.wav 2"
 echo "  ./regress.sh"
+echo "  examples/raspberrypi-kiwi/raspberrypi-kiwi 14074"

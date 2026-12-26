@@ -8,8 +8,11 @@ it was made fast.
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
 loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
-1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds a ready-made program for the
+1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
+
+**New in 1.2: [`raspberrypi-kiwi`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
+prints the messages in the terminal. It needs no radio and no sound card.
 
 ![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
 
@@ -43,6 +46,7 @@ With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, a
 |---|---|
 | `express8c_decode_c` | decodes a WAV file |
 | `express8c_encode` | writes a WAV file with one or more FT8 messages |
+| `raspberrypi-kiwi` | decodes live from a KiwiSDR receiver on the internet; for the Raspberry Pi and other Linux computers |
 
 **Contents:**
 [Quick start](#quick-start) ·
@@ -50,6 +54,7 @@ With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, a
 [Decoder](#decoder) ·
 [Spectrogram](#spectrogram) ·
 [Encoder](#encoder) ·
+[Live from a KiwiSDR](#live-from-a-kiwisdr) ·
 [Use in another program](#use-in-another-program) ·
 [Tests](#tests) ·
 [Troubleshooting](#troubleshooting) ·
@@ -99,13 +104,24 @@ It needs a 64-bit Raspberry Pi OS; `uname -m` must print `aarch64`. The
 tar xzf express8c-*-raspberry-pi-arm64.tar.gz
 cd express8c-*-raspberry-pi-arm64
 ./express8c_decode_c wavs/240822_182015.wav 2
+./raspberrypi-kiwi 14074
 ```
 
-To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
-and `FFTW_DIR`; `LDFLAGS=-static` makes programs that run on every 64-bit ARM Linux.
+The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
 
-In an emulator the ARM decoder prints exactly what the PC prints for the 54 test recordings. It has not been timed on a
-Raspberry Pi yet.
+To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
+and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
+
+Decoding times on a Raspberry Pi 5:
+
+| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` |
+|---|---|---|---|---|---|---|
+| `wavs/240822_182015.wav`, 8 messages | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms |
+| `wavs/241002_075830.wav`, 22 messages (24 with `--extra-deep`) | 4 | | 107 ms | | 396 ms | |
+| `wavs/240822_182015.wav` | 1 | | 167 ms | | | |
+
+It found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
+test recordings.
 
 ### Windows
 
@@ -436,6 +452,62 @@ This puts the messages at 1000 and 1100 Hz.
 | 100 | Making the signal failed |
 | 255 | The message file has no messages, or more than 254 |
 
+## Live from a KiwiSDR
+
+[KiwiSDR](http://kiwisdr.com) receivers are shortwave radios that their owners share on the internet. `raspberrypi-kiwi`
+connects to one, decodes every 15-second slot and prints the messages until you press Ctrl+C:
+
+```sh
+raspberrypi-kiwi [address] [frequency in kHz] [options]
+```
+
+| Command | Does |
+|---|---|
+| `./raspberrypi-kiwi` | 14074 kHz, on a receiver from the list |
+| `./raspberrypi-kiwi 7074` | another frequency, on a receiver from the list |
+| `./raspberrypi-kiwi sa4bna.hopto.org:8073 18100` | this receiver and frequency |
+| `./raspberrypi-kiwi 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+
+The program is in the main folder of the Raspberry Pi package, for Raspberry Pi OS 11 (Bullseye) or newer. `./build_linux.sh` builds it in
+`examples/raspberrypi-kiwi`; it runs on any Linux computer.
+
+The output looks like this, here from a test server that plays recordings:
+
+```
+connecting to 127.0.0.1:18201
+receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
+---- 12:02:30 UTC  127.0.0.1:18201  -80 dBm  6 messages in 0.03 s
+120230    1   0.6   941 ~  CQ OD5ZZ KM74
+120230   -1   1.0  1717 ~  SB0M IK8HEQ 73
+120230   -3   0.9  2714 ~  AH6T IU8DON JM78
+120230   -4   0.3   517 ~  Z37CXY A2NEW R-13
+120230  -22   0.9  1276 ~  YO9BZK EA6ABR R-13
+120230  -17   1.0  2011 ~  RD4AAK EA1FAW 73
+```
+
+The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. The
+network adds some tenths of a second to the time offset.
+
+**The list.** `kiwi_receivers.txt`, next to the program, holds 823 receivers. Without an address the program takes them
+in random order. If a receiver is full, does not answer or stops sending, it goes on to the next one; an address you
+give is tried first. You can edit the list: one address per line. Addresses with `https://` are not supported.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--depth N` | 3 | Depth, 1 to 3 |
+| `--extra-deep` | off | As in the [decoder](#--extra-deep) |
+| `--user NAME` | `express8c` | Shown to the owner in the list of users; your callsign is a good choice |
+| `--password PW` | none | Only sent to the address you give |
+| `--list FILE` | `kiwi_receivers.txt` | Another list; an empty file makes it stay with the address you give |
+| `--cf HZ`, `--bw HZ` | 1500, 2400 | Centre and width of the received audio band |
+| `--save FOLDER` | off | Also saves every slot as a WAV file |
+
+The computer's clock must be right to about a second. Raspberry Pi OS sets it over the network; `timedatectl` must show
+`System clock synchronized: yes`. Many receivers limit the time per day for each user.
+
+The source is small and uses no other libraries: `raspberrypi_kiwi.c` is the program, `kiwi.c` the receiver and
+`websocket.c` the connection.
+
 ## Use in another program
 
 Compile `csrc/*.c` and `decode_ft8.c` into your program. Keep
@@ -554,6 +626,7 @@ its own reference); `regress.sh` lists them and still passes.
 | `contwav/` | 20 consecutive slots |
 | `goldens/`, `goldens3/` | Reference results at depth 2 and 3 |
 | `csrc/` | The decoder |
+| `examples/raspberrypi-kiwi/` | [Live decoding from a KiwiSDR](#live-from-a-kiwisdr) |
 
 `ft8_constants.h` holds all constants: protocol values, decoder settings, limits, message
 fields, option names, exit codes and the settings of the spectrogram.

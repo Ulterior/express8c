@@ -6,3 +6,4 @@ express8c_encode
 *.o
 *.png
 !docs/spectrogram.png
+examples/raspberrypi-kiwi/raspberrypi-kiwi
