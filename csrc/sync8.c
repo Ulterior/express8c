@@ -109,15 +109,14 @@ int sync8(ft8_state *S, int *nfap, int *nfbp, float syncmin, int nfqso, int maxc
     ft8_sync_publish(red, NH_SPEC+1, ia, ib, df, syncmin, nzhsym);   /* for the spectrogram; off by default */
 
     /* strongest bins first: the best lag near the nominal time, and the best
-     * anywhere if that is another one */
+     * anywhere if that is another one. All bins count: a strong signal that starts
+     * at another time can have one of the lowest values near the nominal one. */
     float cf[MAXPRECAND+1], ct[MAXPRECAND+1], cs[MAXPRECAND+1];
-    int k = 0, lim = MAXPRECAND < iz ? MAXPRECAND : iz;
-    for (int i = 1; i <= lim; i++) {
+    int k = 0;
+    for (int i = 1; i <= iz; i++) {
         int n = ia + indx[iz+1-i] - 1;
-        if (k >= MAXPRECAND) break;
         if (red[n] >= syncmin && !isnan(red[n])) { k++; cf[k] = n*df; ct[k] = (jpeak[n]-0.5f)*tstep; cs[k] = red[n]; }
         if (jpeak2[n] == jpeak[n]) continue;
-        if (k >= MAXPRECAND) break;
         if (red2[n] >= syncmin && !isnan(red2[n])) { k++; cf[k] = n*df; ct[k] = (jpeak2[n]-0.5f)*tstep; cs[k] = red2[n]; }
     }
     int ncand = k;

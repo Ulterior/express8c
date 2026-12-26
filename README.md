@@ -6,7 +6,7 @@ FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains 
 it was made fast.
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
-more next to strong ones. In the 54 test recordings it finds 444 messages instead of 403 at depth 2, and
+more next to strong ones. In the 54 test recordings it finds 458 messages instead of 417 at depth 2, and
 loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
@@ -14,7 +14,11 @@ loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
 
-![Spectrogram of a recording with 22 decoded messages](docs/spectrogram.png)
+**Fixed in 1.2.1:** the decoder could miss even strong signals that start more than 0.4 s early or late, because its
+search left out some frequencies. WSJT-X's search has the same limit. The 54 test recordings now give 14 more messages at depth 2,
+and when they are shifted by up to 0.5 s, 6% more. [How it was found](OPTIMIZATIONS.md#strong-signals-that-were-missed)
+
+![Spectrogram of a recording with 23 decoded messages](docs/spectrogram.png)
 
 This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draws, see
 [Spectrogram](#spectrogram).
@@ -23,7 +27,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 
 | Project | Depth 1 ST | Depth 2 ST | Depth 3 ST | Depth 1 MT4 | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 14 ms | 28 ms | 62 ms | 8 ms | 18 ms | 37 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 15 ms | 30 ms | 66 ms | 9 ms | 19 ms | 39 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 115 ms | 232 ms | 458 ms | – | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 46 ms | 90 ms | 155 ms | 26 ms | 53 ms | 89 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 69 ms | 130 ms | 215 ms | 38 ms | 72 ms | 117 ms |
@@ -32,11 +36,11 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
 54 test recordings, for the decoding alone, once the program has warmed up. express8js always uses 1 thread.
 
-With `--extra-deep`, which finds more messages (444 instead of 403 at depth 2, and 448 instead of 415 at depth 3):
+With `--extra-deep`, which finds more messages (in express8c 458 instead of 417 at depth 2, and 464 instead of 429 at depth 3):
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 69 ms | 130 ms | 41 ms | 75 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 73 ms | 143 ms | 44 ms | 83 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 575 ms | 1094 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 178 ms | 307 ms | 106 ms | 172 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 301 ms | 507 ms | 167 ms | 282 ms |
@@ -112,7 +116,8 @@ The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
 To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
 and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
 
-Decoding times on a Raspberry Pi 5:
+Decoding times of version 1.1.4 on a Raspberry Pi 5; 1.2.1 finds one message more in the second recording and takes 3 to
+5% longer:
 
 | Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` |
 |---|---|---|---|---|---|---|
@@ -212,11 +217,11 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 
 | Depth | How it works | Decodes in the 54 test recordings | Time, 1 thread | Time, 4 threads |
 |---|---|---|---|---|
-| 1 | One stage, basic error correction | 343 | 16 ms | 11 ms |
-| 2 | Three stages, stronger error correction | 403 | 31 ms | 21 ms |
-| 3 | As 2, but also tries weaker candidates and harder error correction | 415 | 64 ms | 40 ms |
-| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 444 | 69 ms | 43 ms |
-| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 448 | 134 ms | 80 ms |
+| 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
+| 2 | Three stages, stronger error correction | 417 | 34 ms | 23 ms |
+| 3 | As 2, but also tries weaker candidates and harder error correction | 429 | 70 ms | 43 ms |
+| 2 `--extra-deep` | As 2, and follows the phase of the signals, see [below](#--extra-deep) | 458 | 76 ms | 47 ms |
+| 3 `--extra-deep` | As 3, follows the phase too, and searches one more round | 464 | 146 ms | 87 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
@@ -455,17 +460,18 @@ This puts the messages at 1000 and 1100 Hz.
 ## Live from a KiwiSDR
 
 [KiwiSDR](http://kiwisdr.com) receivers are shortwave radios that their owners share on the internet. `kiwi-sdr-skimmer`
-connects to one, decodes every 15-second slot and prints the messages until you press Ctrl+C:
+connects to one, decodes every 15-second slot and prints the messages. **Enter** changes to another receiver, Ctrl+C
+stops:
 
 ```sh
-kiwi-sdr-skimmer [address] [frequency in kHz] [options]
+kiwi-sdr-skimmer <frequency in kHz> [address] [options]
 ```
 
 | Command | Does |
 |---|---|
-| `./kiwi-sdr-skimmer` | 14074 kHz, on a receiver from the list |
-| `./kiwi-sdr-skimmer 7074` | another frequency, on a receiver from the list |
-| `./kiwi-sdr-skimmer sa4bna.hopto.org:8073 18100` | this receiver and frequency |
+| `./kiwi-sdr-skimmer` | shows the help |
+| `./kiwi-sdr-skimmer 14074` | decodes 20 m, on a random receiver from the list |
+| `./kiwi-sdr-skimmer 18100 sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
 | `./kiwi-sdr-skimmer 14074 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
 
 The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
@@ -487,11 +493,14 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 6 messages, decoded in 0.03 s
 ```
 
-The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. The
-network adds some tenths of a second to the time offset.
+The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X.
+
+**The delay.** The audio arrives late, often by more than a second, because of the receiver's buffer and the network. The
+program measures this with the time offsets of the first messages and corrects it, so that later slots are complete and
+their offsets are near 0. It takes one or two slots after each change of the receiver.
 
 **The list.** `kiwi_receivers.txt`, next to the program, holds 823 receivers. Without an address the program takes them
-in random order. If a receiver is full, does not answer or stops sending, it prints the error and goes on to another
+in random order, and so it does when you press Enter. If a receiver is full, does not answer or stops sending, it prints the error and goes on to another
 one; an address you give is tried first. You can edit the list: one address per line. Addresses with `https://` are not supported.
 
 | Option | Default | Meaning |
@@ -504,7 +513,7 @@ one; an address you give is tried first. You can edit the list: one address per 
 | `--cf HZ`, `--bw HZ` | 1500, 2400 | Centre and width of the received audio band |
 | `--save FOLDER` | off | Also saves every slot as a WAV file |
 
-The computer's clock must be right to about a second. Windows and Raspberry Pi OS set it over the network. On the
+The computer's clock should be right to about a second. Windows and Raspberry Pi OS set it over the network. On the
 Raspberry Pi, `timedatectl` must show `System clock synchronized: yes`; on Windows, use "Sync now" in the time settings. Many receivers limit the time per day for each user.
 
 The source is small and uses no other libraries: `kiwi_sdr_skimmer.c` is the program, `kiwi.c` the receiver and
@@ -617,10 +626,9 @@ The scripts run on Linux and need bash. Run them from this folder after building
 
 `BIN=./other_build` in front of a script tests another decoder.
 
-The depth 2 references come from the original express8 decoder. Every message, SNR, time
-and frequency matches them. The sync strength or
-quality differs slightly in 5 of the 54 recordings, both at depth 2 and at depth 3 (against
-its own reference); `regress.sh` lists them and still passes.
+The references are the output of version 1.2.1. It finds every message that the original express8 decoder
+finds in these recordings, and 14 more. A test also passes if only the sync strength or the quality differs slightly;
+`regress.sh` lists such recordings.
 
 | Folder | Holds |
 |---|---|

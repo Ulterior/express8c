@@ -19,6 +19,9 @@
  * Samples go into the slot at their own time, so a gap stays silent and what follows is not shifted. Small
  * corrections wait for the next slot, because a jump in the middle of a signal makes it weaker.
  *
+ * What delays all the audio, the receiver's buffer and the network, cannot be seen from this. The program finds it from
+ * the time offsets of the messages, and kiwi_set_delay corrects it.
+ *
  * With a list, any failure moves on to the next receiver, in random order; the address given is tried first.
  * A slot never holds audio of two receivers. */
 #include <errno.h>
@@ -31,7 +34,7 @@
 #include "kiwi.h"
 #include "websocket.h"
 
-typedef struct { char host[KIWI_HOST_LEN]; int port, no_port, tls; double freq; } receiver;
+typedef struct { char host[KIWI_HOST_LEN]; int port, no_port, tls; } receiver;
 typedef enum { STOPPED, WAIT_RETRY, CONNECTING, WAIT_AUDIO, STREAMING } kiwi_state;
 
 static struct {
@@ -45,7 +48,7 @@ static struct {
     double offset_khz, range_khz;          /* a converter in front of the receiver; its highest frequency */
     double sample_rate; int step_index, last_sample;
     int anchored; double anchor; int64_t nsamples;                      /* timing */
-    double least_late; int64_t window_at;
+    double least_late; int64_t window_at; double delay;
     int16_t slot[NMAX]; int64_t slot_no, closed_no; int pos; long placed; /* slot being filled */
     double level_sum; long level_n;
 } K;
@@ -72,7 +75,7 @@ static const char *label(const receiver *r) {
 static int same(const receiver *a, const receiver *b) { return a->port == b->port && !strcmp(a->host, b->host); }
 
 /* An address as in the browser. With http:// and no port it means port 80; a bare host the KiwiSDR's own port.
- * ?f= is the frequency in links copied from a receiver's page. */
+ * What follows the port, as in links copied from a receiver's page, is ignored. */
 static int parse_address(const char *s, receiver *r) {
     static const struct { const char *name; int port, tls; } scheme[] =
         {{"http://", HTTP_PORT, 0}, {"ws://", HTTP_PORT, 0}, {"https://", HTTPS_PORT, 1}, {"wss://", HTTPS_PORT, 1}};
@@ -91,10 +94,6 @@ static int parse_address(const char *s, receiver *r) {
         r->port = (int)port; r->no_port = 0; s = end;
     }
     if (*s && !strchr("/?#", *s)) return -1;
-    for (const char *q = strchr(s, '?'); q; q = strchr(q, '&')) {
-        q++;
-        if (!strncmp(q, "f=", 2)) { r->freq = strtod(q + 2, NULL); break; }
-    }
     return 0;
 }
 
@@ -104,7 +103,7 @@ static void close_slot(void) {
     if (K.slot_no < 0) return;
     K.closed_no = K.slot_no;
     kiwi_slot s = {.utc = K.slot_no*SLOT_SECONDS, .coverage = (double)K.placed/NMAX,
-                   .level_dbm = K.level_n ? K.level_sum/(double)K.level_n : 0};
+                   .level_dbm = K.level_n ? K.level_sum/(double)K.level_n : 0, .delay_s = K.delay};
     K.slot_no = -1;
     if (s.coverage < KIWI_COVER_MIN) return;
     if (s.coverage > 1) s.coverage = 1;
@@ -123,7 +122,7 @@ static void add_samples(const int16_t *x, int n, double level) {
         if (K.least_late > KIWI_DRIFT_S) K.anchor += K.least_late;
         K.least_late = HUGE_VAL; K.window_at = now_ms();
     }
-    const double t = K.anchor + (double)K.nsamples/rate;
+    const double t = K.anchor + (double)K.nsamples/rate - K.delay;
     K.nsamples += n;
     int64_t no = (int64_t)floor(t/SLOT_SECONDS);
     int pos = (int)lround((t - (double)no*SLOT_SECONDS)*FT8_FS);
@@ -147,10 +146,28 @@ static void add_samples(const int16_t *x, int n, double level) {
     K.level_sum += level; K.level_n++;
 }
 
+void kiwi_set_delay(const char *from, double delay_s) {
+    if (K.state == STOPPED || strcmp(from, label(&K.now)) || fabs(delay_s) > KIWI_DELAY_MAX) return;
+    const int later = (int)lround((delay_s - K.delay)*FT8_FS);
+    K.delay = delay_s;
+    if (K.slot_no < 0 || !later) return;
+    /* what is already in the slot belongs that much earlier */
+    const int from_pos = later > 0 ? later : 0, to_pos = later > 0 ? 0 : -later, n = NMAX - abs(later);
+    memmove(K.slot + to_pos, K.slot + from_pos, sizeof *K.slot*(size_t)n);
+    memset(later > 0 ? K.slot + n : K.slot, 0, sizeof *K.slot*(size_t)abs(later));
+    K.pos -= later;
+    if (K.pos < 0) K.pos = 0;
+    if (K.pos > NMAX) K.pos = NMAX;
+    if (K.placed > K.pos) K.placed = K.pos;
+}
+
 /* ---- which receiver, and when ---- */
 
 static void retry_after(int64_t ms) { ws_close(&K.ws); K.state = WAIT_RETRY; K.retry_at = now_ms() + ms; }
-static void use(const receiver *r) { K.now = *r; K.other_port_tried = 0; }
+static void use(const receiver *r) {
+    if (!same(r, &K.now)) K.delay = 0;
+    K.now = *r; K.other_port_tried = 0;
+}
 
 static int pick_next(void) {
     while (K.next < K.nlist) {
@@ -390,9 +407,8 @@ int kiwi_start(const kiwi_config *cfg, kiwi_slot_fn fn) {
     K.has_given = cfg->address[0] != '\0';
     if (K.has_given && parse_address(cfg->address, &K.given) != 0) { say("\"%s\" is not an address", cfg->address); return -1; }
     if (K.has_given && K.given.tls) { say("receivers with https are not supported"); return -1; }
-    if (K.cfg.freq_khz <= 0) K.cfg.freq_khz = K.given.freq > 0 ? K.given.freq : KIWI_FREQ_DEFAULT;
     if (!(K.cfg.freq_khz >= KIWI_FREQ_MIN && K.cfg.freq_khz <= KIWI_FREQ_MAX)) {
-        say("the frequency is in kHz, %.0f to %.0f, for example %.0f", KIWI_FREQ_MIN, KIWI_FREQ_MAX, KIWI_FREQ_DEFAULT);
+        say("the frequency is in kHz, %.0f to %.0f, for example %.0f", KIWI_FREQ_MIN, KIWI_FREQ_MAX, KIWI_FREQ_EXAMPLE);
         return -1;
     }
     const int low = cfg->centre_hz - cfg->width_hz/2, high = cfg->centre_hz + cfg->width_hz/2;
@@ -411,7 +427,7 @@ int kiwi_step(void) {
     if (K.state == STOPPED) return -1;
     ws_step(&K.ws, KIWI_STEP_MS, on_message, NULL);
     const int64_t t = now_ms();
-    if (K.slot_no >= 0 && utc_now() > (double)(K.slot_no + 1)*SLOT_SECONDS + KIWI_FLUSH_S) close_slot();
+    if (K.slot_no >= 0 && utc_now() > (double)(K.slot_no + 1)*SLOT_SECONDS + K.delay + KIWI_FLUSH_S) close_slot();
     if (K.state == STOPPED) return -1;
     if (K.state == WAIT_RETRY) { if (t >= K.retry_at) connect_now(); return 0; }
     if (K.ws.state == WS_CLOSED) {
@@ -430,6 +446,19 @@ int kiwi_step(void) {
         if (K.state != CONNECTING) keepalive();
     }
     return K.state == STOPPED ? -1 : 0;
+}
+
+void kiwi_next(void) {
+    if (!K.nlist) { say("there is no list of receivers to choose from"); return; }
+    ws_close(&K.ws);
+    close_slot();
+    K.redirects = 0;
+    const receiver before = K.now;
+    for (int i = 0; i < 2; i++) {
+        if (pick_next() != 0) first_of_list();
+        if (!same(&K.now, &before)) break;
+    }
+    retry_after(0);
 }
 
 void kiwi_stop(void) {

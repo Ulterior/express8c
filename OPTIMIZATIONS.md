@@ -6,6 +6,32 @@ The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
 
+## Strong signals that were missed
+
+Version 1.2.1 finds more, with every option. The same recording, shifted by some tenths of a second, used to give other
+messages, and even signals of +16 dB could be missing.
+
+- The search gives each frequency (3.125 Hz apart) two values: how well the sync symbols fit at a start within 0.4 s of
+  the nominal time, and at any other start. It then went through the frequencies in the order of the first value, but only through
+  the best 1000. In the band from 200 to 4000 Hz there are 1217.
+- A strong signal that starts more than 0.4 s off fits very badly at the nominal time, worse than noise does. So it could
+  be among the 217 that were left out, although its second value was the best of all.
+- Now all frequencies count. The limit is from WSJT-X: `MAXPRECAND` in its `sync8`, still there in version 3.0.2.
+
+| 54 recordings | Messages before | Now | Shifted, before | Now | Time |
+|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 4999 | 5268 | +4% |
+| Depth 2 | 403 | 417 | 5823 | 6180 | +4% |
+| Depth 3 | 415 | 429 | 6040 | 6387 | +5% |
+| Depth 2, `--extra-deep` | 444 | 458 | 6377 | 6751 | +5% |
+| Depth 3, `--extra-deep` | 448 | 464 | 6483 | 6869 | +5% |
+
+- Shifted: the sum over 15 shifts between -0.125 and 1.5 s. Nothing is lost in the recordings as they are. In the shifted ones 7 to 12
+  messages are lost for 277 to 393 gained; they are close to the limit.
+- In 1,200 recordings of noise the number of false decodes stayed the same: 3 at depth 3, none with `--extra-deep`.
+- What still depends on the shift are signals close to the limit, mostly next to much stronger ones.
+- Tried and left out: a third start time for each frequency. It finds 0.2% more and takes 3 to 8% longer.
+
 ## Stored FFT plans
 
 FFTW can split a transform into steps in many ways. Until version 1.1.2 it guessed which one is fastest. The best ones

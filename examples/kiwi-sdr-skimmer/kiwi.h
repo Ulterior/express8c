@@ -11,7 +11,7 @@
 
 typedef struct {
     char address[KIWI_URL_LEN];        /* http://host[:port]/ or host[:port]; empty: only the list */
-    double freq_khz;                   /* dial frequency, USB; 0: from ?f= in the address, or the default */
+    double freq_khz;                   /* dial frequency, USB */
     int centre_hz, width_hz;           /* passband above the dial frequency */
     char user[KIWI_NAME_LEN];          /* shown in the receiver's list of users */
     char password[KIWI_NAME_LEN];      /* only sent to the receiver at address */
@@ -21,6 +21,7 @@ typedef struct {
     int64_t utc;                       /* start of the slot, seconds since 1970 */
     double coverage;                   /* part of the slot that has audio */
     double level_dbm;                  /* mean S-meter reading */
+    double delay_s;                    /* of the audio, already corrected in this slot */
     char receiver[KIWI_LABEL_LEN];
 } kiwi_slot;
 
@@ -32,5 +33,9 @@ int  kiwi_load_list(const char *path);
 int  kiwi_start(const kiwi_config *cfg, kiwi_slot_fn fn);
 /* Do the work of the next KIWI_STEP_MS; to be called all the time. 0, or -1 if there is nothing left to try. */
 int  kiwi_step(void);
+/* Go on to another receiver of the list now. */
+void kiwi_next(void);
+/* The audio of this receiver arrives so late. Corrects the slot being received, too. */
+void kiwi_set_delay(const char *receiver, double delay_s);
 void kiwi_stop(void);
 #endif

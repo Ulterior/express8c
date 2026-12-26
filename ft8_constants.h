@@ -156,7 +156,7 @@
 #define SYNC_LAGS      (2*SYNC_LAG_MAX+1)
 #define SYNC_LAG_START   12     /* lag 0 is a start 0.5 s into the slot        */
 #define SYNC_PERCENTILE 0.40f   /* the bin that stands for no signal           */
-#define MAXPRECAND     1000     /* candidates before duplicates are removed    */
+#define MAXPRECAND (2*NH_SPEC)  /* candidates before duplicates are removed: 2 for each frequency */
 #define MAXCAND         600     /*   ... and after                             */
 #define CAND_FIELDS       3     /* frequency, time, sync strength              */
 #define DUP_FREQ       4.0f     /* two candidates nearer than this in Hz ...   */
@@ -310,7 +310,7 @@
 #define BASE_TASK         8     /*   ... baseline spectra ...                  */
 #define SYMBOL_TASK       8     /*   ... and symbols                           */
 /* sorting, see csrc/rank_floats.c */
-#define RADIX_INDEX_BITS 11
+#define RADIX_INDEX_BITS 12
 #define RADIX_MAX      (1<<RADIX_INDEX_BITS)
 #define RADIX_BITS        8
 #define RADIX_PASSES      4
@@ -881,7 +881,7 @@
 #define KIWI_OPT_WIDTH     "--bw"
 #define KIWI_OPT_SAVE      "--save"
 #define KIWI_OPT_HELP      "--help"
-#define KIWI_FREQ_DEFAULT  14074.0  /* kHz, FT8 on 20 m                        */
+#define KIWI_FREQ_EXAMPLE  14074.0  /* kHz, FT8 on 20 m                        */
 #define KIWI_FREQ_MIN        100.0
 #define KIWI_FREQ_MAX      32000.0
 #define KIWI_CENTRE_DEFAULT 1500    /* Hz above the dial frequency             */
@@ -935,6 +935,13 @@
 #define KIWI_SLIP_S         0.2     /* within a slot, corrections up to this wait for the next one */
 #define KIWI_FLUSH_S        3.0     /* a slot is closed this long after its end */
 #define KIWI_COVER_MIN     0.75     /* part of a slot that has to be there     */
+/* the delay of the audio, from the time offsets of the messages */
+#define KIWI_DELAY_MESSAGES   5     /* needs this many ...                     */
+#define KIWI_DELAY_KEEP      50     /*   ... and uses the last ones            */
+#define KIWI_DELAY_STEP     0.1     /* s; smaller changes are not made         */
+#define KIWI_DELAY_MAX      5.0
+#define KIWI_DELAY_EMPTY      2     /* after so many slots without a message ...  */
+#define KIWI_DELAY_GUESS    2.5     /*   ... it tries this, as the decoder finds nothing that is later */
 
 /* protocol of the KiwiSDR */
 #define KIWI_PORT          8073
