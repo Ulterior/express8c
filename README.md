@@ -6,8 +6,7 @@ FFTW (single precision) to build. [OPTIMIZATIONS.md](OPTIMIZATIONS.md) explains 
 it was made fast.
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
-more next to strong ones. In the 54 test recordings it finds 458 messages instead of 417 at depth 2, and
-loses none. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
+more next to strong ones. In the 54 test recordings it finds 458 messages instead of 417 at depth 2. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
 
@@ -266,8 +265,8 @@ Synthetic signals at depth 2, each decoded with and without the option:
 | Next to a strong signal | 65.2% | 79.2% | – |
 | Busy band | 69.1% | 75.3% | – |
 
-- In the 54 test recordings it finds 41 more messages at depth 2 and 33 more at depth 3, and loses
-  none.
+- In the 54 test recordings it finds 42 more messages at depth 2 and loses 1. At depth 3 it finds 35
+  more and loses none.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
 - It can lose a signal that the normal decoder finds, but that is rare: of 37,244 synthetic signals
   it gained 4,085 and lost 36.
