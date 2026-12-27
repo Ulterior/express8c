@@ -49,7 +49,7 @@ static bool read_country(cty *T, char *text) {
     cty_info *c = &T->countries[T->ncountries];
     const char *prefix = value[7];
     *c = (cty_info){.country = value[0], .cq_zone = atoi(value[1]), .itu_zone = atoi(value[2]), .latitude = atof(value[4]),
-                    .longitude = -atof(value[5]), .utc_offset = -atof(value[6]), .wae_only = *prefix == '*'};
+                    .longitude = 0.0 - atof(value[5]), .utc_offset = 0.0 - atof(value[6]), .wae_only = *prefix == '*'};
     c->prefix = prefix + c->wae_only;
     snprintf(c->continent, sizeof c->continent, "%s", value[3]);
     for (char *e; (e = field(&text, ',')); ) {
@@ -142,8 +142,8 @@ static bool give(const cty *T, const entry *e, cty_info *info) {
     if (marked(e, '(', &v)) info->cq_zone = (int)v;
     if (marked(e, '[', &v)) info->itu_zone = (int)v;
     if (marked(e, '<', &v)) info->latitude = v;
-    if (marked(e, '/', &v)) info->longitude = -v;
-    if (marked(e, '~', &v)) info->utc_offset = -v;
+    if (marked(e, '/', &v)) info->longitude = 0.0 - v;
+    if (marked(e, '~', &v)) info->utc_offset = 0.0 - v;
     if ((at = strchr(e->text + e->length, '{'))) snprintf(info->continent, sizeof info->continent, "%.2s", at + 1);
     return true;
 }

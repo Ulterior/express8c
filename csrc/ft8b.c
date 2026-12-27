@@ -143,7 +143,7 @@ static int apply_ap(const ft8b_env *E, int n, float f1, const float *llra, float
 static int track_and_decode(track_t *T, float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin) {
     float known[NBIT_PAD], learnt[NBIT_PAD];
     int nhard = decode174_91(llr, apmask, maxosd, cw, dmin, known);
-    for (int r = 1; r <= TRK_ROUNDS && nhard < 0; r++) {
+    for (int r = 1; r <= TRK_ROUNDS && (nhard < 0 || nhard > MAX_HARD_ERRORS); r++) {       /* with that many errors it is no message */
         for (int i = 0; i < LDPC_N; i++) {
             float v = TRK_FEEDBACK*(known[i] - llr[i]);
             learnt[i] = v > TRK_FEEDBACK_MAX ? TRK_FEEDBACK_MAX : v < -TRK_FEEDBACK_MAX ? -TRK_FEEDBACK_MAX : v;

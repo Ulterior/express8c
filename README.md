@@ -17,13 +17,13 @@ way, and finds stations almost on top of a stronger one. A `*` marks what only i
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 |
-|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 |
+|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -79,12 +79,12 @@ ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are
 
 All find the same messages: 430 at depth 2 and 447 at depth 3.
 
-With `--extra-deep` express8c 1.4 finds 490 at depth 2 and 500 at depth 3, the others 481 and 494:
+With `--extra-deep` express8c and express8js find 490 at depth 2 and 501 at depth 3, the others 481 and 494:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
 | [express8c](https://github.com/Ulterior/express8c) (C) | 144 ms | 229 ms | 85 ms | 130 ms |
-| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 773 ms | 1251 ms | – | – |
+| [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 1200 ms | 1970 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 217 ms | 307 ms | 124 ms | 169 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 377 ms | 559 ms | 210 ms | 303 ms |
 | [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 114 ms | 181 ms | 64 ms | 101 ms |
@@ -170,6 +170,9 @@ at depth 2 and 40% at depth 3; with `--extra-deep` it takes about 2.1 times as l
 | `wavs/240822_182015.wav` | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms | 8 at depth 2 | 8 at depth 2, 9 with `--extra-deep` |
 | `wavs/241002_075830.wav` | 4 | | 107 ms | | 396 ms | | 22 at depth 2, 24 with `--extra-deep` | 25 at depth 2, 28 with `--extra-deep` |
 | `wavs/240822_182015.wav` | 1 | | 167 ms | | | | | |
+
+Live on a busy 17 m band, with 22 to 32 messages in a slot, a Raspberry Pi 5 took about 0.3 s per slot at depth 3 and 1.4 to 2.4 s with
+`--extra-deep` as well (version 1.4.0). A slot lasts 15 s, so it keeps up easily.
 
 Version 1.1.4 found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
 test recordings.
@@ -273,7 +276,7 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 42 ms | 28 ms |
 | 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 93 ms | 57 ms |
 | 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 490 | 151 ms | 96 ms |
-| 3 `--extra-deep` | The same, and tries harder | 500 | 238 ms | 138 ms |
+| 3 `--extra-deep` | The same, and tries harder | 501 | 238 ms | 138 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses 18 to 20 MB of memory, or 23 MB with `--extra-deep`.
@@ -310,7 +313,7 @@ Synthetic signals at depth 2, each decoded with and without the option:
 | Next to a strong signal | 66.7% | 84.0% | – |
 | Busy band | 71.2% | 79.0% | – |
 
-- In the 54 test recordings it finds 60 more messages than depth 2 and loses none. With depth 3 it finds 70 more.
+- In the 54 test recordings it finds 60 more messages than depth 2 and loses none. With depth 3 it finds 71 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
 - Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds. A signal
   that only depth 3 without the option finds can be missing, but that is rare.
@@ -758,7 +761,7 @@ The scripts run on Linux and need bash. Run them from this folder after building
 
 `BIN=./other_build` in front of a script tests another decoder.
 
-The references are the output of version 1.3, and 1.4 gives the same. At depth 2 it finds every message that the original express8 decoder
+The references are the output of version 1.3, and 1.4 gives the same there. At depth 2 it finds every message that the original express8 decoder
 finds in these recordings, and 27 more; at depth 3 it finds 33 more and misses one. A test also passes if only the sync strength or the quality differs slightly;
 `regress.sh` lists such recordings.
 
