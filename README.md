@@ -25,13 +25,13 @@ way, and finds stations almost on top of a stronger one. A `*` marks what only i
 | Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 |
 | Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 |
 
+**New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
+prints the messages in the terminal. It needs no radio and no sound card.
+
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
 1.1.3 finds the same as 1.1.2 and is 9 to 17% faster. 1.1.4 adds ready-made programs for the
 [Raspberry Pi](#raspberry-pi).
-
-**New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
-prints the messages in the terminal. It needs no radio and no sound card.
 
 ### Sensitivity
 
@@ -109,6 +109,9 @@ With `--extra-deep` express8c 1.4 finds 490 at depth 2 and 500 at depth 3, the o
 
 ## Quick start
 
+The [releases](https://github.com/Ulterior/express8c/releases) have ready-made programs that need no installation: `windows-x64.zip`
+for a PC and `raspberry-pi-arm64.tar.gz` for the [Raspberry Pi](#raspberry-pi). On Linux, build it:
+
 ```sh
 sudo apt-get install gcc libfftw3-dev
 ./build_linux.sh
@@ -173,7 +176,8 @@ test recordings.
 
 ### Windows
 
-Install [MSYS2](https://www.msys2.org), open its UCRT64 shell and run:
+The [release](https://github.com/Ulterior/express8c/releases) has a package for it: unpack `express8c-*-windows-x64.zip` and run the
+programs in it, see [below](#running-it-on-windows). To build it yourself, install [MSYS2](https://www.msys2.org), open its UCRT64 shell and run:
 
 ```sh
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-fftw
@@ -182,14 +186,16 @@ pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-fftw
 
 In the MINGW64 shell the packages are `mingw-w64-x86_64-gcc` and
 `mingw-w64-x86_64-fftw`. The `.exe` files are statically linked, so they need no
-extra DLLs and can be copied to another PC. Visual Studio's compiler is not
+extra DLLs and can be copied to another PC. Copy `cty.dat` too if you use `--cty.dat`. Visual Studio's compiler is not
 supported. The top of `build_windows.sh` explains cross-compiling from Linux.
 
 The Windows decoder has been built in MSYS2 (UCRT64) and run on a Windows PC. In tests
 under Wine it prints exactly what the Linux one prints. In the recordings that the encoder
 makes, a few samples differ from Linux by 1, the smallest step.
 
-On Windows, run the programs with backslashes in the paths, and set an environment
+#### Running it on Windows
+
+Run the programs with backslashes in the paths, and set an environment
 variable on a line of its own before the command:
 
 | Shell | Example |
