@@ -360,9 +360,6 @@
 #define MSG_LENGTH      (MSGLEN+1)
 #define CALLSIGN_LENGTH (CALLLEN+1)
 #define GRID_LENGTH     (GRID6LEN+1)
-#define DEFAULT_MYCALL  "K1ABC"
-#define DEFAULT_HISCALL "W9XYZ"
-#define DEFAULT_HISGRID "EN37"
 #define AP_DUMMY_CALL   "KA1ABC"
 
 /* callsign memory */

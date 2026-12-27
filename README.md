@@ -718,7 +718,7 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `nfqso` | 1500 | Candidates within 10 Hz of this frequency are tried first |
 | `extra_deep` | false | As `--extra-deep`; needs depth 2 or 3 |
 | `apriori` | false | Use known callsigns to decode weaker signals, see [below](#known-callsigns) |
-| `myCall`, `hisCall` | `K1ABC`, `W9XYZ` | Callsigns for `apriori`, in capital letters |
+| `myCall`, `hisCall` | none | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |
 
 - In a `decodeResult`, `extra_deep` is true if only the extra deep steps found the message.

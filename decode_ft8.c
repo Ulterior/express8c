@@ -77,13 +77,7 @@ void* self,
 }
 
 void set_default_decode_ft8_params(decodeParamsFT8* p){
-    memset(p, 0x0, sizeof(*p));
-    strcpy(p->myCall, DEFAULT_MYCALL);
-    p->myCallLen = strlen(p->myCall);
-    strcpy(p->hisCall, DEFAULT_HISCALL);
-    p->hisCallLen = strlen(p->hisCall);
-    strcpy(p->hisGrid, DEFAULT_HISGRID);
-    memset(p->myGrid, 0x0, sizeof(p->myGrid));
+    memset(p, 0x0, sizeof(*p)); /* no callsigns: any other one could match the hash of a callsign that was never heard */
 
     p->nfqso = QSO_FREQ;
     p->nfa = BAND_LOW;

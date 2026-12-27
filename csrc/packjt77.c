@@ -314,7 +314,7 @@ static void unpack77(void*ctx,const char*c77,int nrx,char*msg,int*success){
   int*hmy10=ctx_up_hashmy10(ctx),*hmy12=ctx_up_hashmy12(ctx),*hmy22=ctx_up_hashmy22(ctx);
   int*hdx10=ctx_up_hashdx10(ctx),*hdx12=ctx_up_hashdx12(ctx),*hdx22=ctx_up_hashdx22(ctx);
   if(!check_only&&memcmp(mycall13,my0,CALL13LEN)!=0){if(lentrim(mycall13,CALL13LEN)>MIN_CALL_LEN-1){*myset=1;memcpy(my0,mycall13,CALL13LEN);save_hash_call(ctx,mycall13,hmy10,hmy12,hmy22);}else *myset=0;}
-  if(!check_only&&memcmp(dxcall13,dx0,CALL13LEN)!=0){if(lentrim(dxcall13,CALL13LEN)>MIN_CALL_LEN-1){*dxset=1;memcpy(dx0,dxcall13,CALL13LEN);*hdx10=ihashcall(dxcall13,HASH10_BITS);*hdx12=ihashcall(dxcall13,HASH12_BITS);*hdx22=ihashcall(dxcall13,HASH22_BITS);}}
+  if(!check_only&&memcmp(dxcall13,dx0,CALL13LEN)!=0){if(lentrim(dxcall13,CALL13LEN)>MIN_CALL_LEN-1){*dxset=1;memcpy(dx0,dxcall13,CALL13LEN);*hdx10=ihashcall(dxcall13,HASH10_BITS);*hdx12=ihashcall(dxcall13,HASH12_BITS);*hdx22=ihashcall(dxcall13,HASH22_BITS);}else *dxset=0;}
   *success=1;
   for(int i=0;i<MSGBITS;i++)if(c77[i]!='0'&&c77[i]!='1'){blank(msg,MSGLEN);memcpy(msg,TEXT_BAD_UNPACK,STR_LEN(TEXT_BAD_UNPACK));*success=0;return;}
   int pp=N3_BIT;int n3=(int)rb(c77,&pp,TYPE_BITS);int i3=(int)rb(c77,&pp,TYPE_BITS);blank(msg,MSGLEN);
@@ -384,7 +384,7 @@ static void unpack77(void*ctx,const char*c77,int nrx,char*msg,int*success){
     else{memcpy(msg,WORD_CQ_SP,STR_LEN(WORD_CQ_SP));k=STR_LEN(WORD_CQ_SP);for(int i=0;i<L2;i++)msg[k++]=call_2[i];}
     /* fix: for icq==0 the join needs a space between calls (added above) */}
   else if(i3==I3_EU_VHF){int p=0;int n12=(int)rb(c77,&p,HASH12_BITS),n22=(int)rb(c77,&p,HASH22_BITS),ir=(int)rb(c77,&p,1),irpt=(int)rb(c77,&p,VHF_REPORT_BITS),iserial=(int)rb(c77,&p,VHF_SERIAL_BITS),ig=(int)rb(c77,&p,GRID6_BITS);
-    if(ig<0||ig>MAXGRID6-1){*success=0;return;}hash12(ctx,n12,call_1);if(n12==*hmy12){blank(call_1,CALL13LEN);int L=lentrim(mycall13,CALL13LEN);call_1[0]='<';for(int i=0;i<L;i++)call_1[1+i]=mycall13[i];call_1[1+L]='>';}
+    if(ig<0||ig>MAXGRID6-1){*success=0;return;}hash12(ctx,n12,call_1);if(*myset&&n12==*hmy12){blank(call_1,CALL13LEN);int L=lentrim(mycall13,CALL13LEN);call_1[0]='<';for(int i=0;i<L;i++)call_1[1+i]=mycall13[i];call_1[1+L]='>';}
     hash22(ctx,n22,call_2);int nrs=VHF_REPORT_BASE+irpt;char cex[VHF_EXCH_LEN];cex[0]='0'+(nrs/DIGIT_BASE)%DIGIT_BASE;cex[1]='0'+nrs%DIGIT_BASE;digits4(&cex[2],iserial);
     if(!to_grid6(ig,grid6))*success=0;int L1=lentrim(call_1,CALL13LEN),L2=lentrim(call_2,CALL13LEN);int k=0;blank(msg,MSGLEN);for(int i=0;i<L1;i++)msg[k++]=call_1[i];msg[k++]=' ';for(int i=0;i<L2;i++)msg[k++]=call_2[i];msg[k++]=' ';if(ir==1){msg[k++]='R';msg[k++]=' ';}for(int i=0;i<VHF_EXCH_LEN;i++)msg[k++]=cex[i];msg[k++]=' ';for(int i=0;i<GRID6LEN;i++)msg[k++]=grid6[i];}
   else if(i3>I3_LAST){*success=0;}
