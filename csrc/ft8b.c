@@ -166,23 +166,24 @@ static void use_known_bits(const demod_t *D, track_t *T, const signed char *apma
 
 /* Is this message a much better explanation of the recording than a random one? The error correction finds some codeword
  * near any soft bits if it searches long enough. Among 2^77 messages one is by chance better than the average by a
- * factor of 2^77, so a real one has to be better than that; by less if some bits were known (apmask). */
-static int believable(const demod_t *D, const int *itone, const signed char *apmask, track_t *T) {
+ * factor of 2^77, so a real one has to be better than that; by less if some bits were known (apmask). slack: a real
+ * one between strong neighbours can miss that by a little. */
+static int believable(const demod_t *D, const int *itone, const signed char *apmask, float slack, track_t *T) {
     int unknown = 0;
     for (int i = 0; i < MSGBITS; i++) unknown += !apmask[i];
     ft8_kern->track_prepare(D, itone, NULL, 0, T);
     float message = ft8_kern->track(T, 0, TRK_MODELS, itone, NULL, NULL), any = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, NULL);
-    return message - any - (float)LN2*(float)unknown >= -TRK_CHECK_SLACK - TRK_CHECK_SHARE*any;
+    return message - any - (float)LN2*(float)unknown >= -slack - TRK_CHECK_SHARE*any;
 }
 
 /* The same for a decoder that has no tracker running */
-static __attribute__((noinline)) int believable_alone(const demod_t *D, const int *itone, const signed char *apmask) {
+static __attribute__((noinline)) int believable_alone(const demod_t *D, const int *itone, const signed char *apmask, float slack) {
     ALIGNED_LOCAL(track_t, T, 1);
-    return believable(D, itone, apmask, T);
+    return believable(D, itone, apmask, slack, T);
 }
 
 /* The error correction has found the codeword cw: is it a message? 1 yes, 0 no, -1 no, and other soft bits will not help.
- * What only depth 3 or a second try finds is checked more strictly. */
+ * What only depth 3 or a second try finds is checked more strictly. So is a free text, because any random bits are one. */
 static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed char *apmask, signed char *cw, float xbase, int second, ft8b_result *R) {
     if (R->nharderrors < 0 || R->nharderrors > MAX_HARD_ERRORS) return 0;
     int ones = 0; for (int i = 0; i < LDPC_N; i++) ones += cw[i];
@@ -193,11 +194,13 @@ static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed 
     if (!unpack77_check(R->c77, E->ctx)) return 0;
     get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
     if (R->nharderrors > TRK_CHECK_ERRORS) {
-        if (E->track && !believable(D, R->itone, apmask, T)) {
+        const int free_text = i3 == I3_N3 && (n3 == N3_FREE_TEXT || n3 == N3_TELEMETRY);   /* any bits are one */
+        if (E->track && !believable(D, R->itone, apmask, TRK_CHECK_SLACK, T)) {
             ft8_kern->track_prepare(D, NULL, NULL, 0, T);               /* as it was */
             return 0;
         }
-        if (!E->track && (second || E->ndeep >= DEPTH_DEEP) && !believable_alone(D, R->itone, apmask)) return 0;
+        if (!E->track && (free_text || second || E->ndeep >= DEPTH_DEEP)
+            && !believable_alone(D, R->itone, apmask, free_text ? TRK_CHECK_SLACK_TEXT : TRK_CHECK_SLACK)) return 0;
     }
     float xsig = 0.0f, xnoi = 0.0f;
     for (int k = 0; k < NSYMBOLS; k++) { xsig += D->s2[k][R->itone[k]]; xnoi += D->s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }

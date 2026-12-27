@@ -74,6 +74,19 @@ In other recordings, with 1.4.0:
 - 1, 3 and 4 threads, with and without AVX2, Linux, Windows and ARM: the same output.
 - The new settings were chosen with these recordings in view, so other recordings may gain a little less.
 
+### False free texts
+
+Noise or a damaged signal can lead the error correction to a wrong message, and one in 2^14 of those passes the checksum. Most wrong
+messages have impossible fields or callsigns, but any random bits are a valid free text (or telemetry), such as `4B+HUILPVLMHG`. The check
+that a message has to explain the recording far better than a random one was used only for what depth 3 or a second try finds. Since 1.4.1 it
+is also used for every free text with more than 24 corrected bits, with a stricter limit (`TRK_CHECK_SLACK_TEXT`).
+
+- It rejects 89% of 15,375 wrong results of the error correction in the 54 recordings; those fail the checksum, but are otherwise the same.
+- It loses none of 5,781 real free texts at depth 2 and 6,006 at depth 3. They were weak signals in noise, and in the 54 recordings, partly on
+  top of other stations or cut off at the start.
+- Used for messages with callsigns, too, it would lose real ones, for example `EA8AIN G4TCI IO81`.
+- With the tracker of `--extra-deep` the limit stays as it was: with a stricter one, 23 of 7,163 real free texts were lost.
+
 ### Tried and left out in version 1.4
 
 - A filter length chosen for each signal, from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more

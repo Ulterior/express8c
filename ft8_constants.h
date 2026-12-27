@@ -290,6 +290,7 @@
  * as no model of the channel is exact: this much, and this share of the evidence for a signal */
 #define TRK_CHECK_ERRORS 24
 #define TRK_CHECK_SLACK 10.0f
+#define TRK_CHECK_SLACK_TEXT 5.0f /* the same for a free text or telemetry, but not with the tracker */
 #define TRK_CHECK_SHARE 0.01f
 
 /* a-priori decoding: QSO state and the types of known message */
