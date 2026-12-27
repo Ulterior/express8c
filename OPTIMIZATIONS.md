@@ -47,13 +47,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 |
-|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 |
+|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
