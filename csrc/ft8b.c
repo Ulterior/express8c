@@ -168,18 +168,27 @@ static void use_known_bits(const demod_t *D, track_t *T, const signed char *apma
  * near any soft bits if it searches long enough. Among 2^77 messages one is by chance better than the average by a
  * factor of 2^77, so a real one has to be better than that; by less if some bits were known (apmask). slack: a real
  * one between strong neighbours can miss that by a little. */
-static int believable(const demod_t *D, const int *itone, const signed char *apmask, float slack, track_t *T) {
+static int believable(const demod_t *D, const int *itone, const signed char *apmask, float slack, float share, track_t *T) {
     int unknown = 0;
     for (int i = 0; i < MSGBITS; i++) unknown += !apmask[i];
     ft8_kern->track_prepare(D, itone, NULL, 0, T);
     float message = ft8_kern->track(T, 0, TRK_MODELS, itone, NULL, NULL), any = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, NULL);
-    return message - any - (float)LN2*(float)unknown >= -slack - TRK_CHECK_SHARE*any;
+    return message - any - (float)LN2*(float)unknown >= -slack - share*any;
 }
 
 /* The same for a decoder that has no tracker running */
-static __attribute__((noinline)) int believable_alone(const demod_t *D, const int *itone, const signed char *apmask, float slack) {
+static __attribute__((noinline)) int believable_alone(const demod_t *D, const int *itone, const signed char *apmask, float slack, float share) {
     ALIGNED_LOCAL(track_t, T, 1);
-    return believable(D, itone, apmask, slack, T);
+    return believable(D, itone, apmask, slack, share, T);
+}
+
+/* Kinds of standard message that stations hardly send, but random bits often are: /R at a callsign, /P at both, or R with
+ * a locator */
+static int rare_kind(const signed char *cw, int i3) {
+    if (i3 != I3_STANDARD && i3 != I3_STANDARD_P) return 0;
+    if (i3 == I3_STANDARD ? cw[SUFFIX1_BIT] || cw[SUFFIX2_BIT] : cw[SUFFIX1_BIT] && cw[SUFFIX2_BIT]) return 1;
+    int grid = 0; for (int i = 0; i < GRID4_BITS; i++) grid = 2*grid + cw[GRID4_BIT+i];
+    return cw[ROGER_BIT] && grid <= MAXGRID4;
 }
 
 /* The error correction has found the codeword cw: is it a message? 1 yes, 0 no, -1 no, and other soft bits will not help.
@@ -193,14 +202,15 @@ static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed 
     if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) return 0;
     if (!unpack77_check(R->c77, E->ctx)) return 0;
     get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
-    if (R->nharderrors > TRK_CHECK_ERRORS) {
-        const int free_text = i3 == I3_N3 && (n3 == N3_FREE_TEXT || n3 == N3_TELEMETRY);   /* any bits are one */
-        if (E->track && !believable(D, R->itone, apmask, TRK_CHECK_SLACK, T)) {
+    const int rare = rare_kind(cw, i3), free_text = i3 == I3_N3 && (n3 == N3_FREE_TEXT || n3 == N3_TELEMETRY);   /* any bits are one */
+    if (R->nharderrors > (rare ? TRK_CHECK_ERRORS_RARE : TRK_CHECK_ERRORS)) {
+        const float slack = rare ? -TRK_CHECK_LEAST_RARE : free_text && !E->track ? TRK_CHECK_SLACK_TEXT : TRK_CHECK_SLACK;
+        const float share = rare ? 0.0f : TRK_CHECK_SHARE;
+        if (E->track && !believable(D, R->itone, apmask, slack, share, T)) {
             ft8_kern->track_prepare(D, NULL, NULL, 0, T);               /* as it was */
             return 0;
         }
-        if (!E->track && (free_text || second || E->ndeep >= DEPTH_DEEP)
-            && !believable_alone(D, R->itone, apmask, free_text ? TRK_CHECK_SLACK_TEXT : TRK_CHECK_SLACK)) return 0;
+        if (!E->track && (rare || free_text || second || E->ndeep >= DEPTH_DEEP) && !believable_alone(D, R->itone, apmask, slack, share)) return 0;
     }
     float xsig = 0.0f, xnoi = 0.0f;
     for (int k = 0; k < NSYMBOLS; k++) { xsig += D->s2[k][R->itone[k]]; xnoi += D->s2[k][(R->itone[k]+NOISE_TONE_SHIFT)%NOISE_TONES]; }

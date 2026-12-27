@@ -47,13 +47,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 |
-|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 |
+|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -86,6 +86,21 @@ is also used for every free text with more than 24 corrected bits, with a strict
   top of other stations or cut off at the start.
 - Used for messages with callsigns, too, it would lose real ones, for example `EA8AIN G4TCI IO81`.
 - With the tracker of `--extra-deep` the limit stays as it was: with a stricter one, 23 of 7,163 real free texts were lost.
+
+### False messages with `/P`, `/R` or `R`
+
+In a standard message `/P`, `/R` and the `R` before a locator are one bit each, so about three quarters of all random standard messages have
+`/R` at a callsign, `/P` at both callsigns, or `R` with a locator, such as `TH0UGZ KL0KTJ/R KC39`. On shortwave, stations hardly send these.
+Since 1.4.3 such a message with more than 16 corrected bits has to explain the recording clearly better than chance (`TRK_CHECK_LEAST_RARE`),
+at every depth.
+
+- In 1,354 slots of a KiwiSDR at depth 3 with `--extra-deep` it removes 13 of 23,204 messages, all of them false, and keeps the 8 real ones of
+  these kinds. The false ones were at most 3.8 above chance, the real ones 12 to 67; the limit is 5.
+- It rejects 97% of 27,598 wrong results of the error correction of these kinds.
+- In 330 synthetic recordings with 2,633 signals of these kinds, about half of them between the stations of real recordings, it loses 15 of
+  the 1,903 that were found.
+- The 54 test recordings give the same messages as before.
+- In VHF contests these messages are normal. There are no recordings of one in these tests, so the limits may need another look for that.
 
 ### Tried and left out in version 1.4
 

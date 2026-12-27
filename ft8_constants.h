@@ -292,6 +292,10 @@
 #define TRK_CHECK_SLACK 10.0f
 #define TRK_CHECK_SLACK_TEXT 5.0f /* the same for a free text or telemetry, but not with the tracker */
 #define TRK_CHECK_SHARE 0.01f
+/* Some kinds of message are rare on the air, but random bits are often one: /R at a callsign, /P at both, R with a locator.
+ * They are checked from fewer errors on, and have to be better than chance by this much */
+#define TRK_CHECK_ERRORS_RARE 16
+#define TRK_CHECK_LEAST_RARE 5.0f
 
 /* a-priori decoding: QSO state and the types of known message */
 #define QSO_STATES        6
@@ -426,6 +430,11 @@
 #define TYPE_BITS         3     /* bits of i3 and of n3                        */
 #define N3_BIT           71     /* their place in the message                  */
 #define I3_BIT           74
+#define SUFFIX1_BIT      28     /* in a standard message: /R or /P at the first callsign, */
+#define SUFFIX2_BIT      57     /*   at the second,                            */
+#define ROGER_BIT        58     /*   R before what follows,                    */
+#define GRID4_BIT        59     /*   and the locator or report                 */
+#define GRID4_BITS       15
 #define I3_N3             0
 #define I3_STANDARD       1     /* with /R                                     */
 #define I3_STANDARD_P     2     /* with /P                                     */
