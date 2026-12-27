@@ -123,8 +123,11 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
             int nsnr = r->xsnr < 0 ? (int)ceilf(r->xsnr - 0.5f) : (int)floorf(r->xsnr + 0.5f);
             int dupe = 0, i;
             /* in the stage that runs again a <...> may read differently, so compare the message bits (tones) too */
-            for (i = 0; i < ndecodes && !dupe; i++) dupe = memcmp(r->msg37, messages + i*MSGLEN, MSGLEN) == 0
-                || (again && memcmp(r->itone, itone_save + i*NSYMBOLS, sizeof(int)*NSYMBOLS) == 0);
+            for (i = 0; i < ndecodes && !dupe; i++) {
+                const int same = again && memcmp(r->itone, itone_save + i*NSYMBOLS, sizeof(int)*NSYMBOLS) == 0;
+                if (same) memcpy(messages + i*MSGLEN, r->msg37, MSGLEN);          /* the newer text may know the callsign */
+                dupe = same || memcmp(r->msg37, messages + i*MSGLEN, MSGLEN) == 0;
+            }
             if (dupe) { if (!mine[i-1]) { mine[i-1] = 1; found++; } }
             else if (ndecodes < MAXDECODES) {
                 mine[ndecodes] = 1; found++;

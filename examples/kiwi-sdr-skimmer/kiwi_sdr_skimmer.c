@@ -1,7 +1,7 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
 /* kiwi_sdr_skimmer.c -- decode FT8 live from a KiwiSDR receiver on the internet and print the messages.
  *
- *   kiwi-sdr-skimmer <frequency in kHz> [address] [options]
+ *   kiwi-sdr-skimmer <band or frequency in kHz> [address] [options]
  *
  * The main thread looks after the network. A second thread decodes, and keeps one decode context for all slots,
  * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr. */
@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include "../../csrc/pool.h"
 #include "../../decode_ft8.h"
@@ -189,13 +190,25 @@ static int load_list(const char *argv_list) {
     return 0;                          /* fine with an address; kiwi_start tells if there is none */
 }
 
+static const struct { const char *name; double khz; } bands[] = KIWI_BANDS;
+enum { BANDS = sizeof bands/sizeof bands[0] };
+
+/* The frequency of a band such as 20m, or 0 */
+static double band_khz(const char *name) {
+    for (int i = 0; i < BANDS; i++) if (!strcasecmp(name, bands[i].name)) return bands[i].khz;
+    return 0;
+}
+
 static int usage(FILE *f, const char *prog, int status) {
-    fprintf(f, "usage: %s <frequency in kHz> [address] [options]\n\n"
+    fprintf(f, "usage: %s <band or frequency in kHz> [address] [options]\n\n"
         "Decodes FT8 live from a KiwiSDR receiver on the internet. Enter changes to another\n"
         "receiver of the list, Ctrl+C stops.\n"
         "Without an address it takes receivers from " KIWI_LIST_FILE ", in random order.\n"
         "It also goes on to those when the given receiver fails.\n\n"
-        "example: %s %.0f\n\n"
+        "example: %s " KIWI_BAND_EXAMPLE "\n\n"
+        "  bands:", prog, prog);
+    for (int i = 0; i < BANDS; i++) fprintf(f, "%s%s %.0f", i == 0 ? " " : i == BANDS/2 ? ",\n         " : ", ", bands[i].name, bands[i].khz);
+    fprintf(f, "\n\n"
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
         "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR\n"
         "  " OPT_JSON "           print each message as a JSON object\n"
@@ -205,7 +218,7 @@ static int usage(FILE *f, const char *prog, int status) {
         "  " KIWI_OPT_PASSWORD " PW    password for the given address\n"
         "  " KIWI_OPT_CENTRE " HZ, " KIWI_OPT_WIDTH " HZ  centre and width of the passband (%d, %d)\n"
         "  " KIWI_OPT_SAVE " FOLDER    also save every slot as a WAV file\n",
-        prog, prog, KIWI_FREQ_EXAMPLE, KIWI_DEPTH_DEFAULT, KIWI_CENTRE_DEFAULT, KIWI_WIDTH_DEFAULT);
+        KIWI_DEPTH_DEFAULT, KIWI_CENTRE_DEFAULT, KIWI_WIDTH_DEFAULT);
     return status;
 }
 
@@ -215,8 +228,8 @@ int main(int argc, char **argv) {
     if (argc == 1) return usage(stdout, argv[0], EXIT_USAGE);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i+1] : NULL;
-        char *end; const double number = strtod(a, &end);
-        const bool numeric = a[0] >= '0' && a[0] <= '9' && !*end;
+        char *end = NULL; const double band = band_khz(a), number = band ? band : strtod(a, &end);
+        const bool numeric = band || (a[0] >= '0' && a[0] <= '9' && !*end);
         if (!strcmp(a, KIWI_OPT_HELP) || !strcmp(a, "-h")) return usage(stdout, argv[0], EXIT_OK);
         else if (!strcmp(a, OPT_EXTRA_DEEP)) D.extra_deep = true;
         else if (!strcmp(a, OPT_JSON)) D.json = true;
@@ -231,10 +244,10 @@ int main(int argc, char **argv) {
         else if (v && !strcmp(a, KIWI_OPT_SAVE))     { D.save_dir = v; i++; }
         else if (numeric && cfg.freq_khz == 0 && !cfg.address[0]) cfg.freq_khz = number;
         else if (!numeric && cfg.freq_khz != 0 && a[0] && a[0] != '-' && !cfg.address[0]) snprintf(cfg.address, sizeof cfg.address, "%s", a);
-        else if (cfg.freq_khz == 0 && a[0] != '-') { fprintf(stderr, "the frequency has to come first, not \"%s\"\n\n", a); return usage(stderr, argv[0], EXIT_USAGE); }
+        else if (cfg.freq_khz == 0 && a[0] != '-') { fprintf(stderr, "the band or frequency has to come first, not \"%s\"\n\n", a); return usage(stderr, argv[0], EXIT_USAGE); }
         else { fprintf(stderr, "cannot use \"%s\"\n\n", a); return usage(stderr, argv[0], EXIT_USAGE); }
     }
-    if (cfg.freq_khz == 0) { fprintf(stderr, "the frequency is missing\n\n"); return usage(stderr, argv[0], EXIT_USAGE); }
+    if (cfg.freq_khz == 0) { fprintf(stderr, "the band or frequency is missing\n\n"); return usage(stderr, argv[0], EXIT_USAGE); }
     if (D.depth < DEPTH_FAST || D.depth > DEPTH_DEEP) { fprintf(stderr, "the depth is 1, 2 or 3\n"); return EXIT_USAGE; }
     if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
     if (load_list(list) < 0) return EXIT_BAD_INPUT;

@@ -156,7 +156,7 @@ It needs a 64-bit Raspberry Pi OS; `uname -m` must print `aarch64`. The
 tar xzf express8c-*-raspberry-pi-arm64.tar.gz
 cd express8c-*-raspberry-pi-arm64
 ./express8c_decode_c wavs/240822_182015.wav 2
-examples/kiwi-sdr-skimmer/kiwi-sdr-skimmer 14074
+examples/kiwi-sdr-skimmer/kiwi-sdr-skimmer 20m
 ```
 
 The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
@@ -422,7 +422,8 @@ FT8 shortens some callsigns to a hash. The decoder can show such a callsign only
 it has heard it in full before:
 
 - `<...>` is a hashed callsign that is not known
-- `<IK8HEQ>` is a hashed callsign that was recognised
+- `<IK8HEQ>` is a hashed callsign that was recognised, also if it was heard in full only later in the same slot, as long as
+  the decoder then comes across the message again
 
 Each run starts with no known callsigns. To remember them, give a file name after the
 depth and use the same file for each slot, in order of time:
@@ -582,17 +583,24 @@ connects to one, decodes every 15-second slot and prints the messages. **Enter**
 stops:
 
 ```sh
-kiwi-sdr-skimmer <frequency in kHz> [address] [options]
+kiwi-sdr-skimmer <band or frequency in kHz> [address] [options]
 ```
 
 | Command | Does |
 |---|---|
 | `./kiwi-sdr-skimmer` | shows the help |
-| `./kiwi-sdr-skimmer 14074` | decodes 20 m, on a random receiver from the list |
-| `./kiwi-sdr-skimmer 18100 sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
-| `./kiwi-sdr-skimmer 14074 --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
-| `./kiwi-sdr-skimmer 14074 --cty.dat` | shows the country of the caller after each message |
-| `./kiwi-sdr-skimmer 14074 --json --cty.dat > log.json` | writes them as JSON, with the country of the caller |
+| `./kiwi-sdr-skimmer 20m` | decodes 20 m, on a random receiver from the list |
+| `./kiwi-sdr-skimmer 17m sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
+| `./kiwi-sdr-skimmer 14090` | decodes at another frequency, here 14090 kHz |
+| `./kiwi-sdr-skimmer 20m --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 20m --cty.dat` | shows the country of the caller after each message |
+| `./kiwi-sdr-skimmer 20m --json --cty.dat > log.json` | writes them as JSON, with the country of the caller |
+
+A band stands for its usual FT8 frequency:
+
+| Band | 160m | 80m | 60m | 40m | 30m | 20m | 17m | 15m | 12m | 10m |
+|---|---|---|---|---|---|---|---|---|---|---|
+| kHz | 1840 | 3573 | 5357 | 7074 | 10136 | 14074 | 18100 | 21074 | 24915 | 28074 |
 
 The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
 Raspberry Pi needs Raspberry Pi OS 11 (Bullseye) or newer. In the Windows Command Prompt, type `kiwi-sdr-skimmer.exe`

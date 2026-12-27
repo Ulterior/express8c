@@ -13,6 +13,8 @@
 #include "ft8_core.h"
 #include "decode_ft8.h"
 
+extern void *ctx_fd_allmessages(void*), *ctx_fd_itone_save(void*);
+
 static __thread decodeArray* decodes;
 static __thread void* decode_context;
 static __thread bool beyond_depth2; // is this a stage of extra_deep?
@@ -23,6 +25,33 @@ void* decode_context_get_for_thread(void) {
 
 void decode_context_set_for_thread(void *ptr) {
    decode_context = ptr; // set the thread local variable
+}
+
+// the decoder's text is padded with spaces; here it ends with a NUL
+static void set_text(decodeResult *result, const char *text, size_t length) {
+    if (length > MSGLEN) length = MSGLEN;
+    while (length > 0 && text[length-1] == ' ') length--;
+    memset(result->decoded, 0x0, sizeof(result->decoded));
+    memcpy(result->decoded, text, length);
+}
+
+// A callsign that was <...> at first can be known later in the slot, so a message can be there twice, with the same bits (tones)
+// but another text. The decoder keeps both, because taking out what is left of the signal uncovers others. Here the first one
+// stays, with the newer text. before: results that were there already
+static void merge_doubles(decodeArray *out, size_t before, void *context) {
+    const char *texts = ctx_fd_allmessages(context);
+    const int *tones = ctx_fd_itone_save(context);
+    decodeResult *results = out->results + before;
+    const size_t count = out->cnt - before;
+    size_t place[MAXDECODES], kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t first = 0;
+        while (first < i && memcmp(tones + first*NSYMBOLS, tones + i*NSYMBOLS, NSYMBOLS*sizeof *tones) != 0) first++;
+        place[i] = first < i ? place[first] : kept++;
+        if (first == i) results[place[i]] = results[i];
+        set_text(&results[place[i]], texts + i*MSGLEN, MSGLEN);
+    }
+    out->cnt = before + kept;
 }
 
 static void mycallback(
@@ -36,30 +65,7 @@ void* self,
     float* qual,
     size_t decoded_len){
     decodeResult v;
-    memset(v.decoded, 0x0, sizeof(v.decoded));
-
-    // the storage array is statically alocated and always be large enough. But check here before copying to avoid
-    // going out of bounds
-    size_t decoded_copy_len = decoded_len;
-    if (decoded_copy_len > MSGLEN) {
-        decoded_copy_len = MSGLEN;
-    }
-    memcpy(v.decoded, decoded, decoded_copy_len);
-    // a decoded message never ends with a space but the decoder's text is always padded with spaces
-    // convert trailing spaces into NULL. The C-string allocated here intentionally has an extra byte
-    // that should always be NULL, so skip the last byte
-    char * iter = (char*)(&v.decoded) + sizeof(v.decoded) - 2;
-    while(1) {
-        if (iter == (char*)(&v.decoded)) {
-            break;
-        }
-        if(*iter != ' ') {
-            break;
-        }
-        *iter = 0x0;
-        iter--;
-    }
-
+    set_text(&v, decoded, decoded_len);
 
     // these pointers are always pointers to valid memory addresses, no need to check for NULL
     v.sync = *sync;
@@ -121,6 +127,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     pad_call(hiscall, params->hisCall);
 
     decodes = outputArray; // assign thread local variable to get output
+    const size_t before = decodes->cnt;
 
     const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
     int iterations[ROUND_STAGES + DEEP_STAGES + 1];   // ends with a 0
@@ -167,6 +174,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         again && extra_deep);
 
     }
+    merge_doubles(decodes, before, decode_context_ptr);
     decodes = NULL; // clear thread local variable
 
     return 0;

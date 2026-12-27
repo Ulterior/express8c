@@ -927,7 +927,11 @@
 #define KIWI_OPT_WIDTH     "--bw"
 #define KIWI_OPT_SAVE      "--save"
 #define KIWI_OPT_HELP      "--help"
-#define KIWI_FREQ_EXAMPLE  14074.0  /* kHz, FT8 on 20 m                        */
+/* the usual FT8 frequencies of the bands a KiwiSDR receives, in kHz */
+#define KIWI_BANDS { {"160m", 1840}, {"80m", 3573}, {"60m", 5357}, {"40m", 7074}, {"30m", 10136}, \
+                     {"20m", 14074}, {"17m", 18100}, {"15m", 21074}, {"12m", 24915}, {"10m", 28074} }
+#define KIWI_BAND_EXAMPLE  "20m"
+#define KIWI_FREQ_EXAMPLE  14074.0
 #define KIWI_FREQ_MIN        100.0
 #define KIWI_FREQ_MAX      32000.0
 #define KIWI_CENTRE_DEFAULT 1500    /* Hz above the dial frequency             */
