@@ -11,6 +11,7 @@ it was made fast.
 **New in 1.4: [`--extra-deep`](#--extra-deep) finds more, again without losing anything.** It copes better with other stations in the
 way, and finds stations almost on top of a stronger one. A `*` marks what only it finds. `--cty.dat` adds the
 [country of the caller](#country-of-the-caller), and `--json` prints the messages as [JSON](#json).
+1.4.1 tries a little more with `--extra-deep` and prints a UTC offset of 0 as `0` instead of `-0`.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
