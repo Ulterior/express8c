@@ -36,6 +36,7 @@ static struct {
     int depth; bool extra_deep, json; double freq_khz; cty *countries; const char *save_dir;
     bool next;                         /* Enter was pressed */
     char late_from[KIWI_LABEL_LEN]; double late_s; bool late_new;      /* what decoder() found out about the delay */
+    char quiet[KIWI_LABEL_LEN];        /* decoder() found nothing from this receiver for a while, or empty */
 } D = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .depth = KIWI_DEPTH_DEFAULT};
 
 static volatile sig_atomic_t interrupted;
@@ -87,6 +88,18 @@ static void find_delay(const kiwi_slot *slot, const decodeArray *found) {
     tell_delay(from, median);
 }
 
+/* A receiver without messages may have no antenna, or its band is closed */
+static void find_quiet(const kiwi_slot *slot, size_t messages) {
+    static char from[KIWI_LABEL_LEN]; static int empty;
+    if (strcmp(from, slot->receiver)) { memcpy(from, slot->receiver, sizeof from); empty = 0; }
+    empty = messages ? 0 : empty + 1;
+    if (empty < KIWI_QUIET_SLOTS) return;
+    empty = 0;
+    pthread_mutex_lock(&D.lock);
+    memcpy(D.quiet, from, sizeof from);
+    pthread_mutex_unlock(&D.lock);
+}
+
 static void print_json(const kiwi_slot *slot, const struct tm *utc, const decodeResult *r) {
     char time[KIWI_JSON_TIME_LEN];
     strftime(time, sizeof time, KIWI_JSON_TIME, utc);
@@ -126,6 +139,7 @@ static void decode(job *j) {
     fflush(stdout);
     fprintf(stderr, "%zu message%s, decoded in %.2f s\n", out.cnt, out.cnt == 1 ? "" : "s", took);
     find_delay(&j->info, &out);
+    find_quiet(&j->info, out.cnt);
 }
 
 static void *decoder(void *arg) {
@@ -204,9 +218,10 @@ static int usage(FILE *f, const char *prog, int status) {
         "Decodes FT8 live from a KiwiSDR receiver on the internet. Enter changes to another\n"
         "receiver of the list, Ctrl+C stops.\n"
         "Without an address it takes receivers from " KIWI_LIST_FILE ", in random order.\n"
-        "It also goes on to those when the given receiver fails.\n\n"
+        "It also goes on to those when the given receiver fails, or when a receiver brings no\n"
+        "message in %d slots.\n\n"
         "example: %s " KIWI_BAND_EXAMPLE "\n\n"
-        "  bands:", prog, prog);
+        "  bands:", prog, KIWI_QUIET_SLOTS, prog);
     for (int i = 0; i < BANDS; i++) fprintf(f, "%s%s %.0f", i == 0 ? " " : i == BANDS/2 ? ",\n         " : ", ", bands[i].name, bands[i].khz);
     fprintf(f, "\n\n"
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
@@ -269,11 +284,13 @@ int main(int argc, char **argv) {
     while (!interrupted) {
         if (kiwi_step() != 0) { status = EXIT_BAD_INPUT; break; }
         pthread_mutex_lock(&D.lock);
-        const bool late = D.late_new, next = D.next; const double late_s = D.late_s; char from[KIWI_LABEL_LEN];
+        const bool late = D.late_new, next = D.next; const double late_s = D.late_s; char from[KIWI_LABEL_LEN], quiet[KIWI_LABEL_LEN];
         memcpy(from, D.late_from, sizeof from); D.late_new = D.next = false;
+        memcpy(quiet, D.quiet, sizeof quiet); D.quiet[0] = 0;
         pthread_mutex_unlock(&D.lock);
         if (late) kiwi_set_delay(from, late_s);
         if (next) kiwi_next();
+        else if (quiet[0]) kiwi_leave(quiet, KIWI_QUIET_SLOTS);
     }
 
     kiwi_stop();

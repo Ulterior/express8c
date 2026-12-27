@@ -461,6 +461,12 @@ void kiwi_next(void) {
     retry_after(0);
 }
 
+void kiwi_leave(const char *receiver, int slots) {
+    if (!K.nlist || strcmp(receiver, label(&K.now))) return;
+    say("%s: no message in %d slots, going on to another receiver", receiver, slots);
+    kiwi_next();
+}
+
 void kiwi_stop(void) {
     ws_close(&K.ws);
     free(K.list); free(K.order);

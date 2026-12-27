@@ -35,6 +35,8 @@ int  kiwi_start(const kiwi_config *cfg, kiwi_slot_fn fn);
 int  kiwi_step(void);
 /* Go on to another receiver of the list now. */
 void kiwi_next(void);
+/* This receiver brought no message in so many slots: the same, if it is still the one in use and there is a list. */
+void kiwi_leave(const char *receiver, int slots);
 /* The audio of this receiver arrives so late. Corrects the slot being received, too. */
 void kiwi_set_delay(const char *receiver, double delay_s);
 void kiwi_stop(void);

@@ -641,6 +641,10 @@ With `--json` the messages are [JSON](#json) objects instead, with these fields 
 program measures this with the time offsets of the first messages and corrects it, so that later slots are complete and
 their offsets are near 0. It takes one or two slots after each change of the receiver.
 
+**Quiet receivers.** After 5 slots in a row without a message the program goes on to another receiver of the list, because
+this one may have no antenna or hear nothing on this band. It does so with an address you give, too. To stay with your
+address, use `--list` with an empty file.
+
 **The list.** `kiwi_receivers.txt`, next to the program, holds 823 receivers. Without an address the program takes them
 in random order, and so it does when you press Enter. If a receiver is full, does not answer or stops sending, it prints the error and goes on to another
 one; an address you give is tried first. You can edit the list: one address per line. Addresses with `https://` are not supported.

@@ -990,6 +990,7 @@
 #define KIWI_SLIP_S         0.2     /* within a slot, corrections up to this wait for the next one */
 #define KIWI_FLUSH_S        3.0     /* a slot is closed this long after its end */
 #define KIWI_COVER_MIN     0.75     /* part of a slot that has to be there     */
+#define KIWI_QUIET_SLOTS      5     /* after so many slots without a message it goes on to another receiver */
 /* the delay of the audio, from the time offsets of the messages */
 #define KIWI_DELAY_MESSAGES   5     /* needs this many ...                     */
 #define KIWI_DELAY_KEEP      50     /*   ... and uses the last ones            */
