@@ -117,7 +117,7 @@ int ft8_decode_buffer(int16_t *samples, int nsamples, int depth, decodeArray *ou
 }
 
 static void usage(const char *prog) {
-    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_EXTRA_DEEP "] [" OPT_JSON " [" OPT_CTY "[=FILE]]]\n", prog);
+    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_EXTRA_DEEP "] [" OPT_JSON "] [" OPT_CTY "[=FILE]]\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -169,7 +169,6 @@ int main(int argc, char **argv) {
     }
     const char *hashfile = (argc >= 4) ? argv[3] : NULL;  /* import+export sidecar */
 
-    if (wantcty && !json) { fprintf(stderr, OPT_CTY " needs " OPT_JSON "\n"); usage(argv[0]); return EXIT_USAGE; }
     cty *countries = wantcty ? cty_load(ctyfile) : NULL;
     if (wantcty && !countries) { fprintf(stderr, "cannot read %s\n", ctyfile ? ctyfile : CTY_FILE); return EXIT_BAD_INPUT; }
 
@@ -184,7 +183,7 @@ int main(int argc, char **argv) {
     arr.cnt = 0; arr.len = MAX_RESULTS;
     arr.results = malloc(sizeof(decodeResult) * arr.len);
 
-    if (!json) printf(CSV_HEADER);
+    if (!json) puts(countries ? CSV_HEADER CSV_COUNTRY_HEADER : CSV_HEADER);
     /* the sync curve is only captured when we are going to draw it */
     ft8_sync_capture_enable(wantpng);
     ft8_decode_buffer_opt(samples, n, depth, &arr, hashfile, hashfile, refine_fix, extra_deep);
@@ -199,6 +198,8 @@ int main(int argc, char **argv) {
         } else {
             printf(CSV_ROW, argv[1], i, r->decoded, r->sync, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "",
                    r->dr, r->freq, r->nap, r->qual);
+            if (countries) printf(CSV_COUNTRY, sender_country(countries, r->decoded));
+            putchar('\n');
         }
     }
 

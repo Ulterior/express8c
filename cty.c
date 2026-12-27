@@ -190,3 +190,8 @@ bool message_sender(const char *message, char *callsign, int size) {
     snprintf(callsign, (size_t)size, "%s", sender);
     return true;
 }
+
+const char *sender_country(const cty *table, const char *message) {
+    char callsign[CTY_CALL_LEN]; cty_info info;
+    return message_sender(message, callsign, sizeof callsign) && cty_find(table, callsign, &info) ? info.country : "";
+}

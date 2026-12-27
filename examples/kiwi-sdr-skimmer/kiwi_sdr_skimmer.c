@@ -116,8 +116,11 @@ static void decode(job *j) {
     fputc('\n', stderr);
     for (size_t i = 0; i < out.cnt; i++) {
         const decodeResult *r = &found[i];
-        if (D.json) print_json(&j->info, &utc, r);
-        else printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq, r->decoded);
+        if (D.json) { print_json(&j->info, &utc, r); continue; }
+        const char *country = D.countries ? sender_country(D.countries, r->decoded) : "";
+        printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq);
+        if (country[0]) printf(KIWI_MESSAGE_COUNTRY, r->decoded, country);
+        else printf(KIWI_MESSAGE, r->decoded);
     }
     fflush(stdout);
     fprintf(stderr, "%zu message%s, decoded in %.2f s\n", out.cnt, out.cnt == 1 ? "" : "s", took);
@@ -196,7 +199,7 @@ static int usage(FILE *f, const char *prog, int status) {
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
         "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR\n"
         "  " OPT_JSON "           print each message as a JSON object\n"
-        "  " OPT_CTY "[=FILE] with " OPT_JSON ": add the country of the caller\n"
+        "  " OPT_CTY "[=FILE] add the country of the caller; with " OPT_JSON " also its zones and position\n"
         "  " KIWI_OPT_LIST " FILE      another list of receivers, one address per line\n"
         "  " KIWI_OPT_USER " NAME      name in the receiver's list of users (" KIWI_USER_DEFAULT ")\n"
         "  " KIWI_OPT_PASSWORD " PW    password for the given address\n"
@@ -236,7 +239,6 @@ int main(int argc, char **argv) {
     if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
     if (load_list(list) < 0) return EXIT_BAD_INPUT;
     D.freq_khz = cfg.freq_khz;
-    if (wantcty && !D.json) { fprintf(stderr, OPT_CTY " needs " OPT_JSON "\n"); return EXIT_USAGE; }
     if (wantcty && !(D.countries = cty_load(ctyfile))) { fprintf(stderr, "cannot read %s\n", ctyfile ? ctyfile : CTY_FILE); return EXIT_BAD_INPUT; }
 
     signal(SIGINT, on_signal);

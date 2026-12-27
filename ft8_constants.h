@@ -617,7 +617,7 @@
 #define OPT_REFINE_FIX   "--refine-fix"
 #define OPT_EXTRA_DEEP   "--extra-deep"
 #define OPT_JSON         "--json"
-#define OPT_CTY          "--cty.dat"    /* with --json: the country of the caller, ... */
+#define OPT_CTY          "--cty.dat"    /* add the country of the caller, ...  */
 #define OPT_CTY_FILE     "--cty.dat="   /*   ... from another file             */
 #define CTY_FILE         "cty.dat"      /* next to the program ...             */
 #define CTY_SOURCE       "../../" CTY_FILE  /*   ... or, for the example, two folders up */
@@ -626,8 +626,10 @@
 #define EXT_PNG          ".png"
 #define PATH_LEN         1024
 #define NS_TO_S          1e-9
-#define CSV_HEADER "filename, index, message, sync, SNR, dr, freq, nap, qual\n"
-#define CSV_ROW    "%s, %zu, %s, %.1f, %d%s, %.1f, %.1f, %d, %.2f\n"
+#define CSV_HEADER "filename, index, message, sync, SNR, dr, freq, nap, qual"
+#define CSV_ROW    "%s, %zu, %s, %.1f, %d%s, %.1f, %.1f, %d, %.2f"
+#define CSV_COUNTRY_HEADER ", country"     /* with --cty.dat, the last column     */
+#define CSV_COUNTRY        ", %s"
 #define EXTRA_DEEP_MARK  "*"    /* after the SNR of a message that only --extra-deep finds */
 /* with --json: one object per message, on a line of its own. File or slot first, then the message with JSON_ROW */
 #define JSON_FILE_ROW    ", \"index\": %zu, "
@@ -939,7 +941,9 @@
 #define KIWI_LIST_SOURCE   "examples/kiwi-sdr-skimmer/" KIWI_LIST_FILE  /*   ... or here */
 #define KIWI_SAVE_NAME     "/%y%m%d_%H%M%S" EXT_WAV   /* start of the slot, UTC */
 #define KIWI_DEPTH_DEFAULT DEPTH_DEEP
-#define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  %s\n"  /* as in WSJT-X; %-1s: EXTRA_DEEP_MARK or empty */
+#define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  "      /* as in WSJT-X; %-1s: EXTRA_DEEP_MARK or empty; then the message: */
+#define KIWI_MESSAGE       "%s\n"
+#define KIWI_MESSAGE_COUNTRY "%-22s  %s\n"                          /* with --cty.dat, if the country is known */
 #define KIWI_JSON_TIME     "{\"time\": \"%Y-%m-%dT%H:%M:%SZ\", \"receiver\": "
 #define KIWI_JSON_ROW      ", \"level_dbm\": %.0f, \"received\": %.2f, \"dial_khz\": %.3f, \"rf_khz\": %.3f, "
 

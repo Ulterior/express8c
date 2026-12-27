@@ -21,4 +21,6 @@ void cty_free(cty *table);
 bool cty_find(const cty *table, const char *callsign, cty_info *info);
 /* The station that sends a message: the second callsign, or the first after CQ. false if there is none, or it is unknown */
 bool message_sender(const char *message, char *callsign, int size);
+/* The country of that station; empty if it is unknown */
+const char *sender_country(const cty *table, const char *message);
 #endif

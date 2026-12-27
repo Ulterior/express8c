@@ -9,8 +9,8 @@ it was made fast.
 [Sensitivity](#sensitivity).
 
 **New in 1.4: [`--extra-deep`](#--extra-deep) finds more, again without losing anything.** It copes better with other stations in the
-way, and finds stations almost on top of a stronger one. A `*` marks what only it finds. `--json` prints the messages as
-[JSON](#json), and `--cty.dat` adds the [country of the caller](#country-of-the-caller).
+way, and finds stations almost on top of a stronger one. A `*` marks what only it finds. `--cty.dat` adds the
+[country of the caller](#country-of-the-caller), and `--json` prints the messages as [JSON](#json).
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
@@ -220,7 +220,7 @@ FT8_THREADS=8 ./build_linux.sh
 ## Decoder
 
 ```
-express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep] [--json [--cty.dat[=FILE]]]
+express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep] [--json] [--cty.dat[=FILE]]
 ```
 
 | Argument | Default | Meaning |
@@ -232,7 +232,7 @@ express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep] 
 | `--png=FILE` | off | Draw it to `FILE` |
 | `--extra-deep` | off | Decode weaker signals; takes longer, see [below](#--extra-deep) |
 | `--json` | off | Print each message as a [JSON](#json) object |
-| `--cty.dat` | off | With `--json`: add the [country of the caller](#country-of-the-caller) |
+| `--cty.dat` | off | Add the [country of the caller](#country-of-the-caller) |
 | `--cty.dat=FILE` | off | The same with your own `cty.dat` |
 
 The `--` options can stand anywhere. The others go by position, so to give a
@@ -330,6 +330,7 @@ are separated by a comma and a space.
 | `freq` | Frequency of the lowest tone in Hz |
 | `nap` | Type of a-priori information used; always 0 in this program |
 | `qual` | Quality: near 1 is a clean decode, near 0 or negative is marginal and more likely false |
+| `country` | Only with `--cty.dat`: [country of the caller](#country-of-the-caller) |
 
 - Messages come in the order they were decoded, not sorted by frequency or strength.
 - At most 128 messages are printed.
@@ -364,7 +365,22 @@ These are the [columns above](#output); `extra_deep` is true where they have a `
 
 ### Country of the caller
 
-`--cty.dat` adds who sends the message to `--json`:
+`--cty.dat` adds a last column with the country of the station that sends the message:
+
+```sh
+./express8c_decode_c wavs/240822_182015.wav 2 --cty.dat
+```
+
+```
+filename, index, message, sync, SNR, dr, freq, nap, qual, country
+wavs/240822_182015.wav, 0, UA3LID RW3DW KO84, 85.9, 4, 0.5, 908.9, 0, 1.00, European Russia
+wavs/240822_182015.wav, 1, CQ G0FHM JO02, 26.4, 0, 0.5, 577.6, 0, 1.00, England
+...
+```
+
+The column is empty if the country or the sender is unknown, as in `<...>`. One name has a comma in it: `Juan de Nova, Europa`.
+
+With `--json` it adds more about the caller:
 
 ```sh
 ./express8c_decode_c wavs/240822_182015.wav 2 --json --cty.dat
@@ -384,7 +400,7 @@ These are the [columns above](#output); `extra_deep` is true where they have a `
 | `utc_offset` | Local time ahead of UTC, in hours |
 | `wae_only` | true if only the Worked All Europe award counts it as a country |
 
-- If the country is unknown, `caller` has only the callsign. If the sender is unknown, as in `<...>`, there is no `caller`.
+- If the country is unknown, `caller` has only the callsign. If the sender is unknown, there is no `caller`.
 - The list `cty.dat` is next to the program. For a newer one, replace it with the one from
   [country-files.com](https://www.country-files.com), or name it with `--cty.dat=FILE`.
 - The search follows WSJT-X and [Callsign-lookup](https://github.com/Ulterior/Callsign-lookup).
@@ -436,7 +452,7 @@ ls wavs/*.wav | FT8_NTHREADS=1 xargs -P "$(nproc)" -I{} sh -c './express8c_decod
 |---|---|
 | 0 | Decoded, even if no message was found, or the spectrogram or callsign file could not be written |
 | 1 | The WAV file cannot be opened or has the wrong format, or `cty.dat` cannot be read |
-| 2 | No arguments, an unknown option, a wrong depth, or `--cty.dat` without `--json` |
+| 2 | No arguments, an unknown option or a wrong depth |
 
 ## Spectrogram
 
@@ -564,6 +580,7 @@ kiwi-sdr-skimmer <frequency in kHz> [address] [options]
 | `./kiwi-sdr-skimmer 14074` | decodes 20 m, on a random receiver from the list |
 | `./kiwi-sdr-skimmer 18100 sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
 | `./kiwi-sdr-skimmer 14074 --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 14074 --cty.dat` | shows the country of the caller after each message |
 | `./kiwi-sdr-skimmer 14074 --json --cty.dat > log.json` | writes them as JSON, with the country of the caller |
 
 The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
@@ -586,7 +603,12 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 ```
 
 The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep`
-a `*` after the SNR marks messages that only it found.
+a `*` after the SNR marks messages that only it found. With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
+
+```
+085800   -7   1.1  1412 ~  KG6JDX F4DUZ 73         France
+085800  -21*  1.0  1507 ~  CQ DL4MWH JO50          Fed. Rep. of Germany
+```
 
 With `--json` the messages are [JSON](#json) objects instead, with these fields in place of `file` and `index`:
 
@@ -609,7 +631,7 @@ one; an address you give is tried first. You can edit the list: one address per 
 | `--depth N` | 3 | Depth, 1 to 3 |
 | `--extra-deep` | off | As in the [decoder](#--extra-deep); needs depth 2 or 3 |
 | `--json` | off | Print each message as a [JSON](#json) object |
-| `--cty.dat`, `--cty.dat=FILE` | off | With `--json`: add the [country of the caller](#country-of-the-caller) |
+| `--cty.dat`, `--cty.dat=FILE` | off | Add the [country of the caller](#country-of-the-caller) |
 | `--user NAME` | `express8c` | Shown to the owner in the list of users; your callsign is a good choice |
 | `--password PW` | none | Only sent to the address you give |
 | `--list FILE` | `kiwi_receivers.txt` | Another list; an empty file makes it stay with the address you give |
