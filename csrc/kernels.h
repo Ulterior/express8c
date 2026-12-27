@@ -47,14 +47,14 @@ typedef struct {
     void (*osd)(const float *llr, const signed char *ap, signed char *cw, int *nhard, float *dmin);
     /* unit phasor of symbol s of a transmission */
     void (*tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, float *cr, float *ci);
-    void (*sub_sums)(const float *x, const float *cr, const float *ci, subsum_t *o);
+    void (*sub_sums)(const float *x, const float *cr, const float *ci, const sub_filter *F, subsum_t *o);
     /* filtered amplitude at the SUBBLK+1 block edges of the frame */
-    void (*sub_amplitude)(const subsum_t *sums, float *ar, float *ai);
+    void (*sub_amplitude)(const subsum_t *sums, const sub_filter *F, float *ar, float *ai);
     /* y[0..NSPS) = x - 2 Re(amplitude * phasor), amplitude linear between block edges */
     void (*sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai);
     /* channel tracker, see track_impl.h */
     float (*track_quick)(const demod_t *d);
-    void  (*track_prepare)(const demod_t *d, const int *tone, track_t *T);
+    void  (*track_prepare)(const demod_t *d, const int *tone, const float *uneven, int hit, track_t *T);
     float (*track)(track_t *T, int first, int last, const int *tone, const float *prior, float *llr);
 } ft8_kernels;
 extern const ft8_kernels *ft8_kern;

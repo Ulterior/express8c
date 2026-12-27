@@ -102,7 +102,11 @@
 #define NFILT        4000       /* length of the low-pass filter               */
 #define SUBD           16       /* its output is computed every 16th sample    */
 #define SUBBLK     (NWAVE/SUBD) /* blocks in a signal (9480)                   */
-#define SUBROT     (NFILT/SUBD) /* blocks in the filter window (250)           */
+#define NFILT_LONG   9600       /* length of the filter of the last stage of --extra-deep */
+#define SUBROT_MAX (NFILT_LONG/SUBD) /* 16-sample blocks in its window (600)    */
+#define SUB_FILTERS     2       /* the filters: ...                            */
+#define FILTER_NORMAL   0
+#define FILTER_LONG     1
 #define PHB            32       /* samples per phase block                     */
 #define TRIALS          3       /* start times compared by the refinement      */
 #define TRIAL_STEP     90       /* samples between them                        */
@@ -125,12 +129,13 @@
 #define STAGE_MIDDLE   47
 #define STAGE_FULL     50
 #define STAGE_SAMPLES 3456
-#define ROUND_STAGES    3       /* stages of depth 2; beyond it one more follows */
+#define ROUND_STAGES    3       /* stages of depth 2; beyond it one more follows ... */
+#define DEEP_STAGES     2       /*   ... or, with --extra-deep, two            */
 #define EARLY_MAX_DT 0.396f     /* s: later signals are not complete at STAGE_MIDDLE */
 #define PASSES_FAST     2       /* passes per stage at depth 1 ...             */
 #define PASSES_FULL     3       /*   ... and at depths 2 and 3                 */
-#define MAXPASS        10       /* sync8 calls per recording: at most 3 at the early
-                                 * stage and 3 at the full one, which may run twice */
+#define MAXPASS        12       /* sync8 calls per recording: at most 3 at the early
+                                 * stage and 3 at the full one, which may run three times */
 
 /* band searched, Hz */
 #define BAND_LOW      200       /* the command line's band                     */
@@ -271,6 +276,12 @@
 #define TRK_PULSE      2.2f     /* a symbol with this many times the usual noise was hit by a pulse */
 #define TRK_WEAK_TONES 6.4f     /* mean noise of the tones but the strongest, in units of one tone */
 #define TRK_TONE_NOISE_MIN 0.8f /* least noise of one tone, relative to the mean */
+/* A signal that does not decode is tried again as if other stations were in the way: with some tones that are hit by them,
+ * then with other noise in each tone. */
+#define TRK_HIT        0.05f    /* share of the tones that are hit ...         */
+#define TRK_HIT_NOISE   5.0f    /*   ... and their noise, relative to the usual */
+#define TRK_CALM        0.7f    /* the noise of a tone is the mean of this share of its powers, the weakest ... */
+#define TRK_UNEVEN_MIN  0.3f    /*   ... but at least this, relative to the mean of the tones */
 /* what a candidate has to reach: log of its probability against noise alone */
 #define TRK_QUICK     15.0f     /* in the quick test                           */
 #define TRK_FIRST     12.0f     /* with the model TRK_FAST                     */
@@ -605,13 +616,36 @@
 #define OPT_PNG_FILE     "--png="
 #define OPT_REFINE_FIX   "--refine-fix"
 #define OPT_EXTRA_DEEP   "--extra-deep"
+#define OPT_JSON         "--json"
+#define OPT_CTY          "--cty.dat"    /* with --json: the country of the caller, ... */
+#define OPT_CTY_FILE     "--cty.dat="   /*   ... from another file             */
+#define CTY_FILE         "cty.dat"      /* next to the program ...             */
+#define CTY_SOURCE       "../../" CTY_FILE  /*   ... or, for the example, two folders up */
 #define ENV_SPECTROGRAM  "FT8_SPECTROGRAM"
 #define EXT_WAV          ".wav"
 #define EXT_PNG          ".png"
 #define PATH_LEN         1024
 #define NS_TO_S          1e-9
 #define CSV_HEADER "filename, index, message, sync, SNR, dr, freq, nap, qual\n"
-#define CSV_ROW    "%s, %zu, %s, %.1f, %d, %.1f, %.1f, %d, %.2f\n"
+#define CSV_ROW    "%s, %zu, %s, %.1f, %d%s, %.1f, %.1f, %d, %.2f\n"
+#define EXTRA_DEEP_MARK  "*"    /* after the SNR of a message that only --extra-deep finds */
+/* with --json: one object per message, on a line of its own. File or slot first, then the message with JSON_ROW */
+#define JSON_FILE_ROW    ", \"index\": %zu, "
+#define JSON_ROW         ", \"snr\": %d, \"dt\": %.1f, \"freq\": %.1f, \"sync\": %.1f, \"quality\": %.2f, \"extra_deep\": %s"
+#define JSON_CALLER_ROW  ", \"caller\": {\"callsign\": "    /* the callsign, then: */
+#define JSON_COUNTRY_ROW ", \"prefix\": \"%s\", \"continent\": \"%s\", \"cq_zone\": %d, \"itu_zone\": %d, \"latitude\": %.2f, " \
+                         "\"longitude\": %.2f, \"utc_offset\": %g, \"wae_only\": %s"
+
+/* cty.dat, see cty.c */
+#define CTY_FIELDS       8      /* that end with a colon, before the prefixes of a country */
+#define CTY_SPACE        " \t\r\n"
+#define CTY_MARKS        "([<{~"
+#define CTY_CALL_LEN     16     /* longest callsign and the NUL                */
+#define CTY_WORDS        6      /* of a message; more do not matter            */
+#define CTY_DIGITS       "0123456789"
+#define CTY_LETTERS      "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+#define CTY_NO_PREFIX_LETTERS CTY_DIGITS "AMPQR"        /* after a slash alone: says nothing about the country ... */
+#define CTY_NO_PREFIX {"FD", "FF", "AM", "MM", "LH", "LT", "LGT"}       /*   ... nor do these, nor QRP */
 
 /* encoder */
 #define CMD_FT8          "ft8"
@@ -905,12 +939,15 @@
 #define KIWI_LIST_SOURCE   "examples/kiwi-sdr-skimmer/" KIWI_LIST_FILE  /*   ... or here */
 #define KIWI_SAVE_NAME     "/%y%m%d_%H%M%S" EXT_WAV   /* start of the slot, UTC */
 #define KIWI_DEPTH_DEFAULT DEPTH_DEEP
-#define KIWI_ROW           "%02d%02d%02d %4d %5.1f %5.0f ~  %s\n"  /* as in WSJT-X */
+#define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  %s\n"  /* as in WSJT-X; %-1s: EXTRA_DEEP_MARK or empty */
+#define KIWI_JSON_TIME     "{\"time\": \"%Y-%m-%dT%H:%M:%SZ\", \"receiver\": "
+#define KIWI_JSON_ROW      ", \"level_dbm\": %.0f, \"received\": %.2f, \"dial_khz\": %.3f, \"rf_khz\": %.3f, "
 
 /* sizes */
 #define KIWI_HOST_LEN       256
 #define KIWI_URL_LEN        512
 #define KIWI_NAME_LEN        64     /* user name, password                     */
+#define KIWI_JSON_TIME_LEN   64     /* KIWI_JSON_TIME filled in                */
 #define KIWI_LABEL_LEN      280     /* host:port                               */
 #define KIWI_REASON_LEN     900
 #define KIWI_COMMAND_LEN    320

@@ -12,7 +12,10 @@
  * exact. With cos^2(pi j/N) = 1/2 + 1/2 cos(2 pi j/N) it is a combination of three
  * window sums (of y, y cos and y sin, y = x c*), and the window begins and ends
  * at multiples of 16, so each comes from per-block sums as a difference of two
- * running totals. */
+ * running totals.
+ *
+ * The last stage of --extra-deep uses a longer window (S->filter). It follows a changing amplitude less well, but leaves alone
+ * what a second station only a few Hz away adds to it. */
 #include <math.h>
 #include <string.h>
 #include "../ft8_constants.h"
@@ -25,7 +28,7 @@ enum { NTASK = (NSYMBOLS + SYMBOL_TASK - 1)/SYMBOL_TASK };
 typedef struct {
     ft8_state *S; const int *itone; double phase[NSYMBOLS], w0;
     int start;                         /* index in dd of the first sample of the frame */
-    subsum_t *sums; float *ar, *ai;
+    subsum_t *sums; float *ar, *ai; const sub_filter *filter;
 } sub_t;
 
 /* symbol s of the frame in dd, zeros where it runs off the recording */
@@ -44,7 +47,7 @@ static void phasor(const sub_t *J, int s) {
 }
 static void sum_symbol(const sub_t *J, int s) {
     float tmp[NSPS];
-    ft8_kern->sub_sums(frame_in(J, s, tmp), J->S->cr + s*NSPS, J->S->ci + s*NSPS, &J->sums[s]);
+    ft8_kern->sub_sums(frame_in(J, s, tmp), J->S->cr + s*NSPS, J->S->ci + s*NSPS, J->filter, &J->sums[s]);
 }
 static void sums_task(void *arg, int t)  { sub_t *J = arg; for (int s = t*SYMBOL_TASK; s < (t+1)*SYMBOL_TASK && s < NSYMBOLS; s++) { phasor(J, s); sum_symbol(J, s); } }
 static void phase_task(void *arg, int t) { sub_t *J = arg; for (int s = t*SYMBOL_TASK; s < (t+1)*SYMBOL_TASK && s < NSYMBOLS; s++) phasor(J, s); }
@@ -74,9 +77,9 @@ static void trial_task(void *arg, int t) {
     char *mem = (char *)J.S->trial[t];
     float *x = (float *)mem, *z = x + TRIAL_LEN + TRIAL_PAD_IN;
     J.ar = z + 2*M2 + TRIAL_PAD_FFT; J.ai = J.ar + SUBBLK + LANES; J.sums = (subsum_t *)(J.ai + SUBBLK + LANES);
-    J.start = R->start[t];
+    J.start = R->start[t]; J.filter = &ft8_tab.filter[FILTER_NORMAL];
     for (int s = 0; s < NSYMBOLS; s++) sum_symbol(&J, s);
-    ft8_kern->sub_amplitude(J.sums, J.ar, J.ai);
+    ft8_kern->sub_amplitude(J.sums, J.filter, J.ar, J.ai);
     for (int s = 0; s < NSYMBOLS; s++) {
         float tmp[NSPS]; int j = J.start + s*NSPS; const float *in = frame_in(&J, s, tmp);
         ft8_kern->sub_apply(in, x + s*NSPS, J.S->cr + s*NSPS, J.S->ci + s*NSPS, J.ar + s*NB, J.ai + s*NB);
@@ -100,10 +103,11 @@ static void trial_task(void *arg, int t) {
     R->power[t] = (float)sum;
 }
 
-void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine) {
+/* refine: find the exact start first. start: where to keep it, as index in dd, or NULL; if it is known already, use it */
+void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine, int *start) {
     const ft8_tables *T = &ft8_tab;
     sub_t J; J.S = S; J.itone = itone; J.w0 = TWO_PI*f0/FT8_FS;
-    J.sums = S->sums; J.ar = S->ar; J.ai = S->ai;
+    J.sums = S->sums; J.ar = S->ar; J.ai = S->ai; J.filter = S->filter;
     double ph = 0.0;
     for (int s = 0; s < NSYMBOLS; s++) {                             /* phase at the start of each symbol */
         J.phase[s] = ph;
@@ -112,7 +116,8 @@ void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine)
         ph = fmod(ph, TWO_PI);
     }
     #define START(idt) ((int)(dt*(float)FT8_FS + 1.0f + (float)(idt)) - 1)
-    if (!refine) { J.start = START(0); ft8_parallel(sums_task, &J, NTASK); }
+    const int known = start && *start != NO_START;
+    if (!refine || known) { J.start = known ? *start : START(0); ft8_parallel(sums_task, &J, NTASK); }
     else {
         trial_t R = {&J, f0, {START(-TRIAL_STEP), START(0), START(TRIAL_STEP)}, {0,0,0}};
         for (int i = 0; i < TRIALS; i++) {
@@ -127,8 +132,9 @@ void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine)
         float dx; peakup(&R.power[0], &R.power[1], &R.power[2], &dx);
         if (!(fabsf(dx) <= 1.0f)) return;
         J.start = START(dx >= 0.0f ? (int)floorf((float)TRIAL_STEP*dx + 0.5f) : (int)ceilf((float)TRIAL_STEP*dx - 0.5f));
+        if (start) *start = J.start;
         ft8_parallel(resum_task, &J, NTASK);
     }
-    ft8_kern->sub_amplitude(J.sums, J.ar, J.ai);
+    ft8_kern->sub_amplitude(J.sums, J.filter, J.ar, J.ai);
     ft8_parallel(apply_task, &J, NTASK);
 }

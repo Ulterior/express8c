@@ -606,8 +606,8 @@ KFN void KN(tx_symbol)(double ph0, double w0, int tprev, int tcur, int tnext, fl
         }
     }
 }
-KFN void KN(sub_sums)(const float *x, const float *cr, const float *ci, subsum_t *o) {
-    const v8f c0 = LD8(ft8_tab.flt_c), c1 = LD8(ft8_tab.flt_c + LANES), s0 = LD8(ft8_tab.flt_s), s1 = LD8(ft8_tab.flt_s + LANES);
+KFN void KN(sub_sums)(const float *x, const float *cr, const float *ci, const sub_filter *F, subsum_t *o) {
+    const v8f c0 = LD8(F->c), c1 = LD8(F->c + LANES), s0 = LD8(F->s), s1 = LD8(F->s + LANES);
     for (int b = 0; b < NSPS/SUBD; b++) {
         int i = b*SUBD;
         v8f d0 = LD8(x + i), d1 = LD8(x + i + LANES);
@@ -617,36 +617,35 @@ KFN void KN(sub_sums)(const float *x, const float *cr, const float *ci, subsum_t
         ST4(o->b[b], a.q[0] + a.q[1]); ST4(o->b[b] + 4, z.q[0] + z.q[1]);
     }
 }
-KFN void KN(sub_amplitude)(const subsum_t *sums, float *ar, float *ai) {
-    enum { NB = NSPS/SUBD, H = SUBROT/2, RING = SUBROT + 1 };
+KFN void KN(sub_amplitude)(const subsum_t *sums, const sub_filter *F, float *ar, float *ai) {
+    enum { NB = NSPS/SUBD }; const int N = F->blocks, H = N/2, RING = N + 1;
     typedef double v4d __attribute__((vector_size(32))); typedef double v4du __attribute__((vector_size(32), aligned(8), may_alias));
     typedef double v2d __attribute__((vector_size(16)));
     typedef union { v4d v; v2d h[2]; double d[4]; } u4d;
-    const ft8_tables *T = &ft8_tab;
-    double ring[RING][LANES];                                  /* the running totals at the last RING edges */
+    double ring[SUBROT_MAX+1][LANES];                          /* the running totals at the last RING edges */
     v4d r0 = {0,0,0,0}, r1 = r0;                               /* sum y, sum y;  sum y cos, sum y sin */
-    int slot = 0, rot = 0, orot = SUBROT - H;                  /* e mod RING, e mod SUBROT, (e-H) mod SUBROT */
+    int slot = 0, rot = 0, orot = N - H;                       /* e mod RING, e mod N, (e-H) mod N */
     for (int e = 0; e <= SUBBLK + H; e++) {                    /* the totals now cover blocks 0..e-1 */
         *(v4du *)ring[slot] = r0; *(v4du *)(ring[slot] + 4) = r1;
         int q = e - H;                                         /* the output at edge q takes blocks q-H .. q+H-1 */
         if (q >= 0) {
             u4d w0 = {r0}, w1 = {r1};
             if (q >= H) { int o = slot + 1 == RING ? 0 : slot + 1; w0.v -= *(v4du *)ring[o]; w1.v -= *(v4du *)(ring[o] + 4); }
-            double c = T->rot_c[orot], s = T->rot_s[orot], g = 0.5/T->filt_sum;
-            if (q <= H) g *= T->filt_end[0][q];
-            if (SUBBLK - q <= H) g *= T->filt_end[1][SUBBLK - q];
+            double c = F->rot_c[orot], s = F->rot_s[orot], g = 0.5/F->sum;
+            if (q <= H) g *= F->end[0][q];
+            if (SUBBLK - q <= H) g *= F->end[1][SUBBLK - q];
             u4d y; y.h[0] = (v2d){g, g}*(w0.h[0] + (v2d){c, c}*w1.h[0] + (v2d){s, s}*w1.h[1]);
             ar[q] = (float)y.d[0]; ai[q] = (float)y.d[1];
         }
         if (e < SUBBLK) {
-            const float *b = sums[e/NB].b[e % NB]; double c = T->rot_c[rot], s = T->rot_s[rot];
+            const float *b = sums[e/NB].b[e % NB]; double c = F->rot_c[rot], s = F->rot_s[rot];
             v4d b1 = {b[4], b[5], b[6], b[7]}, turned = {-(double)b[6], -(double)b[7], b[4], b[5]};
             r0 += (v4d){b[0], b[1], 0.0, 0.0};
             r1 += (v4d){c, c, c, c}*b1 + (v4d){s, s, s, s}*turned;
         }
         if (++slot == RING) slot = 0;
-        if (++rot == SUBROT) rot = 0;
-        if (++orot == SUBROT) orot = 0;
+        if (++rot == N) rot = 0;
+        if (++orot == N) orot = 0;
     }
 }
 KFN void KN(sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai) {

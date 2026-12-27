@@ -11,6 +11,7 @@
 #include "ft8b.h"
 #include "simd.h"
 extern int  decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin, float *learnt);
+extern void rank_floats(const float *v, int n, int *order);
 extern void get_ft8_tones_from_77bits(signed char *msgbits, int *itone, void *ctx);
 extern int  unpack77_check(char *c77, void *ctx);
 extern void *ctx_ft8b_mcq(void*),*ctx_ft8b_mcqru(void*),*ctx_ft8b_mcqfd(void*),*ctx_ft8b_mcqtest(void*),
@@ -157,7 +158,7 @@ static int track_and_decode(track_t *T, float *llr, const signed char *apmask, i
 static void use_known_bits(const demod_t *D, track_t *T, const signed char *apmask, float *llr) {
     float known[NBIT_PAD], out[NBIT_PAD], most = 0.0f;
     for (int i = 0; i < NBIT_PAD; i++) known[i] = i >= LDPC_N || !apmask[i] ? 0.0f : llr[i] > 0.0f ? TRK_KNOWN : -TRK_KNOWN;
-    ft8_kern->track_prepare(D, NULL, T);
+    ft8_kern->track_prepare(D, NULL, NULL, 0, T);
     ft8_kern->track(T, 0, TRK_MODELS, NULL, known, out);
     for (int i = 0; i < LDPC_N; i++) if (fabsf(out[i]) > most) most = fabsf(out[i]);
     for (int i = 0; i < LDPC_N; i++) llr[i] = !apmask[i] ? out[i] : llr[i] > 0.0f ? most*AP_LLR_GAIN : -most*AP_LLR_GAIN;
@@ -169,7 +170,7 @@ static void use_known_bits(const demod_t *D, track_t *T, const signed char *apma
 static int believable(const demod_t *D, const int *itone, const signed char *apmask, track_t *T) {
     int unknown = 0;
     for (int i = 0; i < MSGBITS; i++) unknown += !apmask[i];
-    ft8_kern->track_prepare(D, itone, T);
+    ft8_kern->track_prepare(D, itone, NULL, 0, T);
     float message = ft8_kern->track(T, 0, TRK_MODELS, itone, NULL, NULL), any = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, NULL);
     return message - any - (float)LN2*(float)unknown >= -TRK_CHECK_SLACK - TRK_CHECK_SHARE*any;
 }
@@ -193,7 +194,7 @@ static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed 
     get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
     if (R->nharderrors > TRK_CHECK_ERRORS) {
         if (E->track && !believable(D, R->itone, apmask, T)) {
-            ft8_kern->track_prepare(D, NULL, T);               /* as it was */
+            ft8_kern->track_prepare(D, NULL, NULL, 0, T);               /* as it was */
             return 0;
         }
         if (!E->track && (second || E->ndeep >= DEPTH_DEEP) && !believable_alone(D, R->itone, apmask)) return 0;
@@ -223,7 +224,7 @@ static int second_try(const ft8b_env *E, int start, float f1, float xbase, int m
         ft8_kern->demod(re, im, at, D);
         if (D->nsync <= NSYNC_REJECT) continue;
         if (E->track) {
-            ft8_kern->track_prepare(D, NULL, T);
+            ft8_kern->track_prepare(D, NULL, NULL, 0, T);
             if (ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, llr) < TRK_ALL) continue;
         }
         /* a small change of frequency only matters over 2 or 3 symbols */
@@ -232,6 +233,42 @@ static int second_try(const ft8b_env *E, int start, float f1, float xbase, int m
             R->nharderrors = E->track ? track_and_decode(T, llr, apmask, maxosd, cw, &R->dmin) : decode174_91(D->llr[set], apmask, SECOND_TRY_OSD, cw, &R->dmin, NULL);
             if (accept(E, D, T, apmask, cw, xbase, 1, R) > 0) { R->f1 = f; R->xdt = (at - 1)*((float)NDOWN/FT8_FS); return 1; }
         }
+    }
+    return 0;
+}
+
+/* Noise of each tone relative to the mean, from the weakest of its powers: the signal is in it only now and then. */
+static void uneven_noise(const demod_t *D, float *uneven) {
+    static const int icos7[NCOSTAS] = COSTAS_ARRAY; double calm[NTONES], mean = 0.0;
+    for (int t = 0; t < NTONES; t++) {
+        float v[NSYMBOLS]; int order[NSYMBOLS], n = 0;
+        for (int k = 0; k < NSYMBOLS; k++) {
+            int c = k % ICOS2, sync = c < NCOSTAS && icos7[c] == t;
+            if (!sync && D->s2[k][0] + D->s2[k][1] != 0.0f) v[n++] = D->s2[k][t];       /* 0: outside the recording */
+        }
+        rank_floats(v, n, order);
+        int few = (int)(TRK_CALM*(float)n); calm[t] = 0.0;
+        for (int i = 0; i < few; i++) calm[t] += v[order[i]-1];
+        if (few) calm[t] /= few;
+        mean += calm[t]/NTONES;
+    }
+    for (int t = 0; t < NTONES; t++) {
+        uneven[t] = mean > 0.0 ? (float)(calm[t]/mean) : 1.0f;
+        if (uneven[t] < TRK_UNEVEN_MIN) uneven[t] = TRK_UNEVEN_MIN;
+    }
+}
+
+/* A signal is there, but it did not decode. Try again as if other stations were in the way: first with single tones that are
+ * hit by them, then with different noise in each tone. */
+static int try_with_interference(const ft8b_env *E, float xbase, int maxosd, const demod_t *D, track_t *T, ft8b_result *R) {
+    signed char apmask[LDPC_N], cw[LDPC_N]; float llr[NBIT_PAD], uneven[NTONES];
+    memset(apmask, 0, sizeof apmask); R->iaptype = 0;
+    uneven_noise(D, uneven);
+    for (int hit = 1; hit >= 0; hit--) {
+        ft8_kern->track_prepare(D, NULL, hit ? NULL : uneven, hit, T);
+        if (ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, llr) < TRK_ALL) continue;
+        R->nharderrors = track_and_decode(T, llr, apmask, maxosd, cw, &R->dmin);
+        if (accept(E, D, T, apmask, cw, xbase, 1, R) > 0) return 1;
     }
     return 0;
 }
@@ -271,12 +308,12 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     float tracked[NBIT_PAD]; ALIGNED_LOCAL(track_t, T, E->track ? 1 : 0);
     if (E->track) {                                            /* is there a signal at all? */
         int none = ft8_kern->track_quick(&D) < TRK_QUICK;
-        if (!none) { ft8_kern->track_prepare(&D, NULL, T); none = ft8_kern->track(T, TRK_FAST, TRK_FAST+1, NULL, NULL, NULL) < TRK_FIRST; }
+        if (!none) { ft8_kern->track_prepare(&D, NULL, NULL, 0, T); none = ft8_kern->track(T, TRK_FAST, TRK_FAST+1, NULL, NULL, NULL) < TRK_FIRST; }
         if (!none) none = ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked) < TRK_ALL;
         if (none && fabsf(f1 - (float)E->nfqso) > QSO_NEAR) { R->tried = TRY_SYNC_FAIL; return; }
         if (none && !nap) return;                              /* TRY_FAIL: near the QSO, known bits may still help later */
         if (none) {                                            /*   ... or now */
-            ft8_kern->track_prepare(&D, NULL, T); ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked); first = nllr;
+            ft8_kern->track_prepare(&D, NULL, NULL, 0, T); ft8_kern->track(T, 0, TRK_MODELS, NULL, NULL, tracked); first = nllr;
         }
     }
     int maxosd = E->ndeep == DEPTH_FAST ? -1 : E->track ? (E->ndeep >= DEPTH_DEEP ? OSD_MAX_TRIES : TRK_OSD_TRIES) : E->ndeep == DEPTH_NORMAL ? 0 : OSD_TRIES_DEEP;
@@ -295,5 +332,6 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
     }
     /* the tracker has told that there is a signal; without it, enough sync symbols have to be right */
     if (E->ndeep == DEPTH_FAST || (E->track ? first : D.nsync < NSYNC_SECOND_TRY)) return;
+    if (E->track && try_with_interference(E, xbase, maxosd, &D, T, R)) { R->tried = 0; R->ok = 1; return; }
     if (second_try(E, ibest, f1, xbase, maxosd, &D, T, R)) { R->tried = 0; R->ok = 1; }
 }

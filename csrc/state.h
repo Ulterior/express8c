@@ -7,6 +7,7 @@
 #include "kernels.h"
 
 enum { TRY_SYNC_FAIL = 1, TRY_FAIL = 2 };
+#define NO_START INT32_MIN
 typedef struct { float f1, xdt; short pass, next; signed char what, method; } tried_t;
 
 typedef struct {
@@ -31,6 +32,8 @@ typedef struct {
     float *trial[TRIALS];                   /* refinement scratch, allocated when first needed */
     int refine_fix, trial_fix;         /* corrected time refinement is on; trial[] is sized for it */
     int nfound;                        /* decodes after stage 50, for the one that runs again */
+    int start[MAXDECODES], nstart;     /* refined start of the first nstart decodes, as index in dd, or NO_START */
+    const sub_filter *filter;          /* for the subtraction */
 } ft8_state;
 
 void state_alloc(ft8_state *S);

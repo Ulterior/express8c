@@ -16,6 +16,7 @@ typedef struct{
     char decoded[MSG_LENGTH];
     int nap;
     float qual;
+    bool extra_deep; // only the stages of extra_deep found it
 }decodeResult;
 
 typedef struct{

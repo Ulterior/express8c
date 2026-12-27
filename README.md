@@ -8,18 +8,22 @@ it was made fast.
 **Decodes signals down to about -23 dB SNR, up to about 1.8 dB weaker than the standard WSJT-X decoder does.** See
 [Sensitivity](#sensitivity).
 
+**New in 1.4: [`--extra-deep`](#--extra-deep) finds more, again without losing anything.** It copes better with other stations in the
+way, and finds stations almost on top of a stronger one. A `*` marks what only it finds. `--json` prints the messages as
+[JSON](#json), and `--cty.dat` adds the [country of the caller](#country-of-the-caller).
+
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 |
-|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 |
-| Depth 3 | 415 | 429 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 |
+|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 |
 
 **New in 1.1: [`--extra-deep`](#--extra-deep)** decodes signals that are about 1 dB weaker, and many
 more next to strong ones. Since 1.1.1, [known callsigns](#known-callsigns) help with many more signals in the library.
@@ -75,11 +79,11 @@ ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are
 
 All find the same messages: 430 at depth 2 and 447 at depth 3.
 
-With `--extra-deep` they find 481 at depth 2 and 494 at depth 3:
+With `--extra-deep` express8c 1.4 finds 490 at depth 2 and 500 at depth 3, the others 481 and 494:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 94 ms | 146 ms | 57 ms | 85 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 144 ms | 229 ms | 85 ms | 130 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 773 ms | 1251 ms | – | – |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 217 ms | 307 ms | 124 ms | 169 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 377 ms | 559 ms | 210 ms | 303 ms |
@@ -155,10 +159,10 @@ The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
 To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
 and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
 
-Decoding times of version 1.1.4 on a Raspberry Pi 5. Version 1.3 finds more, see the last columns, and on a PC it takes about 25% longer
-at depth 2, 40% at depth 3, and with `--extra-deep` 40% at depth 2 and 10% at depth 3:
+Decoding times of version 1.1.4 on a Raspberry Pi 5. Version 1.4 finds more, see the last columns. On a PC it takes about 25% longer
+at depth 2 and 40% at depth 3; with `--extra-deep` it takes about 2.1 times as long at depth 2 and 1.7 times at depth 3:
 
-| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` | Messages, 1.1.4 | Messages, 1.3 |
+| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` | Messages, 1.1.4 | Messages, 1.4 |
 |---|---|---|---|---|---|---|---|---|
 | `wavs/240822_182015.wav` | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms | 8 at depth 2 | 8 at depth 2, 9 with `--extra-deep` |
 | `wavs/241002_075830.wav` | 4 | | 107 ms | | 396 ms | | 22 at depth 2, 24 with `--extra-deep` | 25 at depth 2, 28 with `--extra-deep` |
@@ -216,7 +220,7 @@ FT8_THREADS=8 ./build_linux.sh
 ## Decoder
 
 ```
-express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep]
+express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep] [--json [--cty.dat[=FILE]]]
 ```
 
 | Argument | Default | Meaning |
@@ -227,8 +231,11 @@ express8c_decode_c <wav> [depth] [hashtable_file] [--png[=FILE]] [--extra-deep]
 | `--png` | off | Draw a [spectrogram](#spectrogram) next to the WAV, with the extension `.png` |
 | `--png=FILE` | off | Draw it to `FILE` |
 | `--extra-deep` | off | Decode weaker signals; takes longer, see [below](#--extra-deep) |
+| `--json` | off | Print each message as a [JSON](#json) object |
+| `--cty.dat` | off | With `--json`: add the [country of the caller](#country-of-the-caller) |
+| `--cty.dat=FILE` | off | The same with your own `cty.dat` |
 
-The two `--` options can stand anywhere. The others go by position, so to give a
+The `--` options can stand anywhere. The others go by position, so to give a
 hash table file you must also give the depth.
 
 Run the program without arguments to see its usage line. An unknown option, or a depth
@@ -259,8 +266,8 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
 | 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 42 ms | 28 ms |
 | 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 93 ms | 57 ms |
-| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 481 | 100 ms | 64 ms |
-| 3 `--extra-deep` | The same, and tries harder | 494 | 153 ms | 90 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 490 | 151 ms | 96 ms |
+| 3 `--extra-deep` | The same, and tries harder | 500 | 238 ms | 138 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses 18 to 20 MB of memory, or 23 MB with `--extra-deep`.
@@ -273,36 +280,39 @@ Depth 3 keeps every message that depth 2 finds, and adds to them. Before version
 ### `--extra-deep`
 
 Decodes signals that are 0.8 to 1.4 dB weaker than depth 2 does, and many more next to strong ones, but takes
-about 2.5 times as long. It works in three steps:
+about 4 times as long. It works in four steps:
 
 1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
 2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal
    soft decisions compare tones within groups of up to 3 symbols. Now the decoder follows the phase and strength of a signal
    through all 79 symbols.
-3. If a signal is there but does not decode, it gets a second try here, too, 5 or 10 ms beside the best time. At depth 3 there
-   are more tries, up to 15 ms and 0.5 Hz beside it.
+3. If a signal is there but does not decode, it tries more: as if another station hit some of the tones, with the noise of each tone
+   measured by itself, and 5 or 10 ms beside the best time. At depth 3 it goes up to 15 ms and 0.5 Hz beside it.
+4. It takes the signals out once more, in a way that leaves stations only a few Hz away in place, and looks again.
+
+In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4 found.
 
 Synthetic signals at depth 2, each decoded with and without the option:
 
 | | Without | `--extra-deep` | Gain |
 |---|---|---|---|
-| Plain noise | 53.4% | 75.9% | +1.4 dB |
-| Slow fading | 76.9% | 84.0% | +1.0 dB |
-| Fast fading | 75.7% | 81.2% | +0.8 dB |
-| Drift up to ±2 Hz | 62.9% | 73.8% | +0.9 dB |
-| Noise pulses | 71.1% | 81.0% | +1.4 dB |
-| Next to a strong signal | 67.4% | 82.1% | – |
-| Busy band | 69.8% | 76.9% | – |
+| Plain noise | 53.4% | 76.2% | +1.4 dB |
+| Slow fading | 77.2% | 84.2% | +1.0 dB |
+| Fast fading | 76.2% | 81.6% | +0.8 dB |
+| Drift up to ±2 Hz | 62.3% | 73.0% | +0.9 dB |
+| Noise pulses | 71.0% | 81.2% | +1.4 dB |
+| Next to a strong signal | 66.7% | 84.0% | – |
+| Busy band | 71.2% | 79.0% | – |
 
-- In the 54 test recordings it finds 51 more messages than depth 2 and loses none. With depth 3 it finds 64 more.
+- In the 54 test recordings it finds 60 more messages than depth 2 and loses none. With depth 3 it finds 70 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
-- Of 34,027 synthetic signals it gained 3,482 at depth 2 and 3,964 at depth 3, and lost none that depth 2 finds. A signal
+- Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds. A signal
   that only depth 3 without the option finds can be missing, but that is rare.
-- False decodes in these 2,450 synthetic recordings: 6 at depth 2 instead of 4, and 8 at depth 3 instead of 10. In
-  6,000 recordings of noise alone there were none.
+- False decodes in these 2,450 synthetic recordings: 16 at depth 2 instead of 6, and 17 at depth 3 instead of 11. In
+  3,000 recordings of noise alone there were none.
 - `--refine-fix` of earlier versions still works at depth 2. Depth 3 and `--extra-deep` include it.
 
-[OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding) has the method and all measurements.
+[OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding-version-14) has the method and all measurements.
 
 ### Output
 
@@ -315,7 +325,7 @@ are separated by a comma and a space.
 | `index` | Number of the message, from 0 |
 | `message` | Decoded text |
 | `sync` | Strength of the synchronisation tones relative to the noise |
-| `SNR` | Signal-to-noise ratio in dB in 2500 Hz bandwidth, not below -24 |
+| `SNR` | Signal-to-noise ratio in dB in 2500 Hz bandwidth, not below -24. A `*` after it: only [`--extra-deep`](#--extra-deep) found this message |
 | `dr` | Start time in seconds relative to the nominal start, which is 0.5 s into the slot |
 | `freq` | Frequency of the lowest tone in Hz |
 | `nap` | Type of a-priori information used; always 0 in this program |
@@ -337,6 +347,47 @@ To show only the messages:
 ```sh
 ./express8c_decode_c slot.wav 2 2>/dev/null | awk -F', ' 'NR>1 {print $3}'
 ```
+
+### JSON
+
+With `--json` each message is a JSON object on a line of its own, without a header line:
+
+```sh
+./express8c_decode_c wavs/240822_182015.wav 2 --json
+```
+
+```
+{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false}
+```
+
+These are the [columns above](#output); `extra_deep` is true where they have a `*`. If no message was found, nothing is printed.
+
+### Country of the caller
+
+`--cty.dat` adds who sends the message to `--json`:
+
+```sh
+./express8c_decode_c wavs/240822_182015.wav 2 --json --cty.dat
+```
+
+```
+{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false, "caller": {"callsign": "RW3DW", "country": "European Russia", "prefix": "UA", "continent": "EU", "cq_zone": 16, "itu_zone": 29, "latitude": 53.65, "longitude": 41.37, "utc_offset": 4, "wae_only": false}}
+```
+
+| Field of `caller` | Meaning |
+|---|---|
+| `callsign` | The sender |
+| `country` | Full name of the country or DXCC entity |
+| `prefix`, `continent` | Its main prefix, and `EU`, `AS`, `AF`, `NA`, `SA`, `OC` or `AN` |
+| `cq_zone`, `itu_zone` | Zones, also for callsigns and prefixes with a zone of their own |
+| `latitude`, `longitude` | Middle of the country, in degrees; north and east are positive |
+| `utc_offset` | Local time ahead of UTC, in hours |
+| `wae_only` | true if only the Worked All Europe award counts it as a country |
+
+- If the country is unknown, `caller` has only the callsign. If the sender is unknown, as in `<...>`, there is no `caller`.
+- The list `cty.dat` is next to the program. For a newer one, replace it with the one from
+  [country-files.com](https://www.country-files.com), or name it with `--cty.dat=FILE`.
+- The search follows WSJT-X and [Callsign-lookup](https://github.com/Ulterior/Callsign-lookup).
 
 ### Hashed callsigns
 
@@ -384,8 +435,8 @@ ls wavs/*.wav | FT8_NTHREADS=1 xargs -P "$(nproc)" -I{} sh -c './express8c_decod
 | Code | Meaning |
 |---|---|
 | 0 | Decoded, even if no message was found, or the spectrogram or callsign file could not be written |
-| 1 | The WAV file cannot be opened or has the wrong format |
-| 2 | No arguments, an unknown option or a wrong depth |
+| 1 | The WAV file cannot be opened or has the wrong format, or `cty.dat` cannot be read |
+| 2 | No arguments, an unknown option, a wrong depth, or `--cty.dat` without `--json` |
 
 ## Spectrogram
 
@@ -513,6 +564,7 @@ kiwi-sdr-skimmer <frequency in kHz> [address] [options]
 | `./kiwi-sdr-skimmer 14074` | decodes 20 m, on a random receiver from the list |
 | `./kiwi-sdr-skimmer 18100 sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
 | `./kiwi-sdr-skimmer 14074 --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 14074 --json --cty.dat > log.json` | writes them as JSON, with the country of the caller |
 
 The program is in the folder `examples/kiwi-sdr-skimmer`, in the release packages and after building. The package for the
 Raspberry Pi needs Raspberry Pi OS 11 (Bullseye) or newer. In the Windows Command Prompt, type `kiwi-sdr-skimmer.exe`
@@ -533,7 +585,16 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 6 messages, decoded in 0.03 s
 ```
 
-The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X.
+The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep`
+a `*` after the SNR marks messages that only it found.
+
+With `--json` the messages are [JSON](#json) objects instead, with these fields in place of `file` and `index`:
+
+| Field | Meaning |
+|---|---|
+| `time` | Start of the slot, UTC |
+| `receiver`, `level_dbm`, `received` | Address of the receiver, level of its signal, and the part of the slot that arrived, 1 for all of it |
+| `dial_khz`, `rf_khz` | Frequency of the receiver, and of the lowest tone of the signal |
 
 **The delay.** The audio arrives late, often by more than a second, because of the receiver's buffer and the network. The
 program measures this with the time offsets of the first messages and corrects it, so that later slots are complete and
@@ -547,6 +608,8 @@ one; an address you give is tried first. You can edit the list: one address per 
 |---|---|---|
 | `--depth N` | 3 | Depth, 1 to 3 |
 | `--extra-deep` | off | As in the [decoder](#--extra-deep); needs depth 2 or 3 |
+| `--json` | off | Print each message as a [JSON](#json) object |
+| `--cty.dat`, `--cty.dat=FILE` | off | With `--json`: add the [country of the caller](#country-of-the-caller) |
 | `--user NAME` | `express8c` | Shown to the owner in the list of users; your callsign is a good choice |
 | `--password PW` | none | Only sent to the address you give |
 | `--list FILE` | `kiwi_receivers.txt` | Another list; an empty file makes it stay with the address you give |
@@ -626,6 +689,7 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `myCall`, `hisCall` | `K1ABC`, `W9XYZ` | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |
 
+- In a `decodeResult`, `extra_deep` is true if only the extra deep steps found the message.
 - `out.len` is the room in the array. The decoder finds at most 200 messages.
 - A context remembers callsigns, so keep it for consecutive slots. `import_hash_table()` and
   `export_hash_table()` load and save them; `decode_main.c` shows how.
@@ -650,7 +714,7 @@ p.nqsoprogress = 3;                /* you have sent R and a report */
 | Decoded of 240 signals at -22.5 dB, depth 2 | Without | `apriori` |
 |---|---|---|
 | Normal | 10 | 138 |
-| `extra_deep` | 149 | 215 |
+| `extra_deep` | 150 | 215 |
 
 In 1,500 recordings of noise alone it decoded nothing. It takes about 20% longer. Versions before 1.1.1
 skipped many of these signals.
@@ -666,7 +730,7 @@ The scripts run on Linux and need bash. Run them from this folder after building
 
 `BIN=./other_build` in front of a script tests another decoder.
 
-The references are the output of version 1.3. At depth 2 it finds every message that the original express8 decoder
+The references are the output of version 1.3, and 1.4 gives the same. At depth 2 it finds every message that the original express8 decoder
 finds in these recordings, and 27 more; at depth 3 it finds 33 more and misses one. A test also passes if only the sync strength or the quality differs slightly;
 `regress.sh` lists such recordings.
 
@@ -717,3 +781,5 @@ heavily modified source code from [WSJT-X](https://wsjt.sourceforge.io) 2.6.1 in
 If you share a copy or your own version, keep these credits and links, publish it under the
 same license with its source code, and say clearly that you changed it. [NOTICE](NOTICE)
 has the exact terms.
+
+The country list `cty.dat` is by [Jim Reisert, AD1C](https://www.country-files.com).

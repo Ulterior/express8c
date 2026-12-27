@@ -77,8 +77,10 @@ KFN float KN(track_quick)(const demod_t *d) {
 }
 
 /* Likelihood of each symbol for each tone and gain. tone: the tones, if a message is known; the noise is then measured
- * on all the others, for each tone by itself. */
-KFN void KN(track_prepare)(const demod_t *d, const int *tone, track_t *T) {
+ * on all the others, for each tone by itself. If not, there may be other stations in the way: uneven is the noise of each
+ * tone relative to the mean, or NULL; with hit, a small share of the tones may have far more noise than usual. A tone much
+ * stronger than the signal can be then says little, instead of being strong evidence. */
+KFN void KN(track_prepare)(const demod_t *d, const int *tone, const float *uneven, int hit, track_t *T) {
     static const int gray[NTONES] = GRAY_MAP; float noise, power, nt[NTONES];
     KN(track_levels)(d, &noise, &power);
     memset(T->use, 1, sizeof T->use);
@@ -96,7 +98,7 @@ KFN void KN(track_prepare)(const demod_t *d, const int *tone, track_t *T) {
         if (power < TRK_SNR_MIN*noise) power = TRK_SNR_MIN*noise;
         float low = power/(TRK_SNR_MAX*noise);
         if (low > 1.0f) for (int t = 0; t < NTONES; t++) nt[t] *= low;
-    } else for (int t = 0; t < NTONES; t++) nt[t] = noise;
+    } else for (int t = 0; t < NTONES; t++) nt[t] = uneven ? noise*uneven[t] : noise;
     for (int k = 0; k < NSYMBOLS; k++) {
         const float *p = d->s2[k]; float f = 1.0f;
         if (ERASED(p)) {
@@ -105,15 +107,20 @@ KFN void KN(track_prepare)(const demod_t *d, const int *tone, track_t *T) {
         }
         if (tone) { float r = 0.0f; for (int t = 0; t < NTONES; t++) if (t != tone[k]) r += p[t]/nt[t]; r /= (float)(NTONES-1); if (r >= TRK_PULSE) f = r; }
         else f = KN(symbol_noise)(p, noise)/noise;
+        float less[NTONES] = {0};                              /* log of the likelihood of noise alone, against the usual noise */
+        if (hit) for (int t = 0; t < NTONES; t++) {
+            float x = p[t]/(nt[t]*f)*(1.0f - 1.0f/TRK_HIT_NOISE);
+            less[t] = -x - (float)KN(ln)((1.0f - TRK_HIT)*KN(exp8)(SET8(-x))[0] + TRK_HIT/TRK_HIT_NOISE);
+        }
         for (int fading = 0; fading < 2; fading++) {           /* one amplitude; and TRK_LEVELS of them */
             int l0 = fading, l1 = fading ? TRK_LEVELS+1 : 1; float amp[TRK_LEVELS+1], top = NEGH;
             for (int l = l0; l < l1; l++) {
                 amp[l] = sqrtf(power)*ft8_tab.trk_level[l];
-                for (int t = 0; t < NTONES; t++) { float n = nt[t]*f, e = (2.0f*amp[l]*sqrtf(p[t]) - amp[l]*amp[l])/n; if (e > top) top = e; }
+                for (int t = 0; t < NTONES; t++) { float n = nt[t]*f, e = (2.0f*amp[l]*sqrtf(p[t]) - amp[l]*amp[l])/n + less[t]; if (e > top) top = e; }
             }
             T->top[fading][k] = top;
             for (int l = l0; l < l1; l++) for (int t = 0; t < NTONES; t++) {
-                float n = nt[gray[t]]*f, u = 2.0f*amp[l]/n; v8f z = SET8(-amp[l]*amp[l]/n - top);
+                float n = nt[gray[t]]*f, u = 2.0f*amp[l]/n; v8f z = SET8(-amp[l]*amp[l]/n - top + less[gray[t]]);
                 v8f x = SET8(u*d->xr[k][t])*LD8(ft8_tab.trk_cos) + SET8(u*d->xi[k][t])*LD8(ft8_tab.trk_sin);
                 ST8(T->like[k][l][t], KN(exp8)(z + x)); ST8(T->like[k][l][t] + LANES, KN(exp8)(z - x));       /* half a turn further */
             }

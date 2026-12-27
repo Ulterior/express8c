@@ -62,6 +62,25 @@ static void demod(void) {
     for (int i = 0; i <= TAPER_BINS; i++) T->taper[i] = 0.5f*(1.0f + cosf((float)i*pi/(float)TAPER_BINS));
 }
 
+static void one_filter(sub_filter *F, int length) {
+    F->blocks = length/SUBD;
+    for (int r = 0; r < SUBD; r++) { F->c[r] = (float)cos(TWO_PI*r/length); F->s[r] = (float)sin(TWO_PI*r/length); }
+    for (int b = 0; b < F->blocks; b++) { F->rot_c[b] = cos(TWO_PI*b/F->blocks); F->rot_s[b] = sin(TWO_PI*b/F->blocks); }
+    /* window cos^2(pi j/length), |j| <= length/2: its sum, and the correction for
+     * the part of it that hangs over the ends of the frame */
+    static double w[NFILT_LONG/2 + 2];                         /* w[j+1] = window at j >= -1 */
+    double sumw = 0.0;
+    for (int j = -length/2; j <= length/2; j++) { double c = cos(PI*j/length); sumw += c*c; if (j >= -1) w[j+1] = c*c; }
+    F->sum = sumw;
+    for (int e = 0; e < 2; e++) {                              /* e=1: counted from the last sample */
+        double tail = 0.0; int j = length/2;
+        for (int q = F->blocks/2; q >= 0; q--) {
+            for (; j >= q*SUBD - e; j--) tail += w[j+1];
+            F->end[e][q] = 1.0/(1.0 - tail/sumw);
+        }
+    }
+}
+
 static void subtraction(void) {
     ft8_tables *T = &ft8_tab;
     /* pulse part x covers the symbol after (0), under (1) and before (2) the
@@ -77,19 +96,8 @@ static void subtraction(void) {
         T->ph_cum[x][NSPS/PHB] = sum * TWO_PI/NSPS;
     }
     for (int i = 0; i < NSPS/RAMP_FRACTION; i++) T->ramp[i] = (float)((1.0 - cos(TWO_PI*i/(2.0*(NSPS/RAMP_FRACTION))))/2.0);
-    for (int r = 0; r < SUBD; r++) { T->flt_c[r] = (float)cos(TWO_PI*r/NFILT); T->flt_s[r] = (float)sin(TWO_PI*r/NFILT); }
-    for (int b = 0; b < SUBROT; b++) { T->rot_c[b] = cos(TWO_PI*b/SUBROT); T->rot_s[b] = sin(TWO_PI*b/SUBROT); }
-    /* window cos^2(pi j/NFILT), |j| <= NFILT/2: its sum, and the correction for
-     * the part of it that hangs over the ends of the frame */
-    static double w[NFILT/2 + 2];                              /* w[j+1] = window at j >= -1 */
-    double sumw = 0.0;
-    for (int j = -NFILT/2; j <= NFILT/2; j++) { double c = cos(PI*j/NFILT); sumw += c*c; if (j >= -1) w[j+1] = c*c; }
-    T->filt_sum = sumw;
-    for (int e = 0; e < 2; e++) for (int q = 0; q <= SUBROT/2; q++) {
-        int p = q*SUBD - e;                                    /* e=1: counted from the last sample */
-        double tail = 0.0; for (int j = p; j <= NFILT/2; j++) tail += w[j+1];
-        T->filt_end[e][q] = 1.0/(1.0 - tail/sumw);
-    }
+    one_filter(&T->filter[FILTER_NORMAL], NFILT);
+    one_filter(&T->filter[FILTER_LONG], NFILT_LONG);
 }
 
 static void one_model(track_model *M, int levels, double wander, double stay, int offset, int offsets) {

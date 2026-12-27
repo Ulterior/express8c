@@ -1,6 +1,6 @@
 /* Part of express8c. License: GPL-3.0-only, see LICENSE; credits and additional terms: see NOTICE. */
 /* decode_main.c — command-line FT8 decoder: a 15 s, 12 kHz mono WAV in, one CSV
- * line per message out. ft8_decode_buffer() is the reusable entry point for a
+ * or JSON line per message out. ft8_decode_buffer() is the reusable entry point for a
  * program that already has the samples in memory.
  */
 #include <stdio.h>
@@ -13,6 +13,7 @@
 #include "decode_ft8.h"
 #include "ft8_core.h"
 #include "ft8_constants.h"
+#include "json_line.h"
 #include "spectrogram.h"
 #include "csrc/ft8_sync_capture.h"
 #include "csrc/pool.h"
@@ -116,7 +117,7 @@ int ft8_decode_buffer(int16_t *samples, int nsamples, int depth, decodeArray *ou
 }
 
 static void usage(const char *prog) {
-    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_EXTRA_DEEP "]\n", prog);
+    fprintf(stderr, "usage: %s <wav> [depth] [hashtable_file] [" OPT_PNG "[=FILE]] [" OPT_EXTRA_DEEP "] [" OPT_JSON " [" OPT_CTY "[=FILE]]]\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -128,12 +129,16 @@ int main(int argc, char **argv) {
     const char *pngfile = NULL;
     char pngauto[PATH_LEN];
     int wantpng = 0;
-    bool refine_fix = false, extra_deep = false;
+    bool refine_fix = false, extra_deep = false, json = false, wantcty = false;
+    const char *ctyfile = NULL;
     { int w = 1;
       for (int i = 1; i < argc; i++) {
           if (!strcmp(argv[i], OPT_PNG)) { wantpng = 1; continue; }
           if (!strcmp(argv[i], OPT_REFINE_FIX)) { refine_fix = true; continue; }
           if (!strcmp(argv[i], OPT_EXTRA_DEEP)) { extra_deep = true; continue; }
+          if (!strcmp(argv[i], OPT_JSON)) { json = true; continue; }
+          if (!strcmp(argv[i], OPT_CTY)) { wantcty = true; continue; }
+          if (!strncmp(argv[i], OPT_CTY_FILE, STR_LEN(OPT_CTY_FILE))) { wantcty = true; ctyfile = argv[i] + STR_LEN(OPT_CTY_FILE); continue; }
           if (!strncmp(argv[i], OPT_PNG_FILE, STR_LEN(OPT_PNG_FILE))) { wantpng = 1; pngfile = argv[i] + STR_LEN(OPT_PNG_FILE); continue; }
           if (argv[i][0] == '-' && argv[i][1]) {
               fprintf(stderr, "unknown option %s\n", argv[i]);
@@ -164,6 +169,10 @@ int main(int argc, char **argv) {
     }
     const char *hashfile = (argc >= 4) ? argv[3] : NULL;  /* import+export sidecar */
 
+    if (wantcty && !json) { fprintf(stderr, OPT_CTY " needs " OPT_JSON "\n"); usage(argv[0]); return EXIT_USAGE; }
+    cty *countries = wantcty ? cty_load(ctyfile) : NULL;
+    if (wantcty && !countries) { fprintf(stderr, "cannot read %s\n", ctyfile ? ctyfile : CTY_FILE); return EXIT_BAD_INPUT; }
+
     static int16_t samples[NMAX];
     memset(samples, 0, sizeof(samples));
     uint32_t rate = 0;
@@ -175,14 +184,22 @@ int main(int argc, char **argv) {
     arr.cnt = 0; arr.len = MAX_RESULTS;
     arr.results = malloc(sizeof(decodeResult) * arr.len);
 
-    printf(CSV_HEADER);
+    if (!json) printf(CSV_HEADER);
     /* the sync curve is only captured when we are going to draw it */
     ft8_sync_capture_enable(wantpng);
     ft8_decode_buffer_opt(samples, n, depth, &arr, hashfile, hashfile, refine_fix, extra_deep);
     for (size_t i = 0; i < arr.cnt; i++) {
         decodeResult *r = &arr.results[i];
-        printf(CSV_ROW,
-               argv[1], i, r->decoded, r->sync, r->snr, r->dr, r->freq, r->nap, r->qual);
+        if (json) {
+            fputs("{\"file\": ", stdout);
+            json_string(stdout, argv[1]);
+            printf(JSON_FILE_ROW, i);
+            json_message(stdout, r, countries);
+            puts("}");
+        } else {
+            printf(CSV_ROW, argv[1], i, r->decoded, r->sync, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "",
+                   r->dr, r->freq, r->nap, r->qual);
+        }
     }
 
     if (wantpng) {
@@ -209,6 +226,7 @@ int main(int argc, char **argv) {
     }
 
     free(arr.results);
+    cty_free(countries);
     ft8_pool_stop();
 
     /* stderr, not stdout: regress.sh diffs stdout against the goldens */

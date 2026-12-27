@@ -6,6 +6,79 @@ The newest work comes first. The older notes below it describe earlier versions
 of the same routines; some of their measurements are of the HTTP server on the
 `api` branch, and some of the files and tools they name are gone.
 
+## Extra deep decoding, version 1.4
+
+`--extra-deep` finds more; everything else gives the same output as version 1.3.0, byte for byte. This is all it does now:
+
+1. **Depth 2, complete.** Three stages with a second try, see [below](#keep-everything-and-a-second-try). Its messages stay.
+2. **The channel tracker on what is left.** All signals found so far are subtracted from the recording as it was received, with the
+   corrected time refinement. Then the search runs again with a lower threshold, and [the tracker](#the-channel-tracker-csrctrack_implh)
+   looks at each candidate. If it sees a signal, but the error correction fails, more attempts follow until one decodes:
+   - what the error correction has learnt goes back into the tracker, twice;
+   - **new:** as if single tones were hit by another station;
+   - **new:** with the noise of each tone measured by itself;
+   - a second try a little beside the best time and frequency.
+3. **New: the same once more with a longer filter for the subtraction.** This finds stations that are almost on top of a stronger one.
+
+At depth 3 the steps 2 and 3 also use harder error correction and more second tries. Each step only adds messages.
+
+### Other stations in the way (`try_with_interference` in `csrc/ft8b.c`)
+
+The tracker takes the noise to be the same in all 8 tones. In a busy band it is not: a neighbour, or what is left of it after the
+subtraction, hits some tones in some symbols. The tracker then takes such a tone for strong evidence.
+
+- **Tones that are hit.** 5% of the tones may have 5 times the usual noise. A tone much stronger than the signal can be then says
+  little.
+- **Noise of each tone.** It is the mean of the weakest 70% of its powers, as the signal is in each tone only now and then.
+
+Both are used only for a signal that did not decode as before. In place of the normal way they lose as much as they gain, or more.
+
+### A longer filter for the subtraction (`NFILT_LONG`)
+
+To subtract a signal, its amplitude and phase are measured with a low-pass filter over 1/3 s. If a second station is only 3 to 5 Hz
+away and starts at the same time, their sync tones coincide. The filter takes the weak one for a change of the strong one and removes
+it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
+
+- In place of the shorter filter it loses more than it gains: 33 gained and 75 lost in 702 shifted recordings. So it runs in a stage of
+  its own, which starts from the recording as it was received.
+- The start times of the signals are known from the stage before, which saves a quarter of the time of this one.
+- An example from the test recordings: `F4TNK 9H2LB RR73`, 4.3 Hz beside a signal that is 11 dB stronger. The recordings 15 s
+  before and after it have the messages of the same contact that belong before and after this one.
+
+### Results of version 1.4
+
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 |
+|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 |
+
+In other recordings:
+
+| `--extra-deep` | 1.3.0 | 1.4.0 | Gained | Lost |
+|---|---|---|---|---|
+| The 54 recordings at 13 time shifts, depth 2 | 6226 | 6341 | 115 | 0 |
+| The same at depth 3 | 6365 | 6455 | 90 | 0 |
+| 33,974 synthetic signals, depth 2 | 27,020 | 27,238 | 218 | 0 |
+| The same at depth 3 | 27,528 | 27,702 | 174 | 0 |
+
+- Weak signals 2 to 7 Hz beside a stronger one gain most, about 16%. This case is not in the synthetic signals above.
+- False decodes in the 2,450 synthetic recordings: 16 at depth 2 and 17 at depth 3; both had 12 in 1.3.0. None in 3,000 recordings of noise.
+- It takes about 1.5 times as long as in 1.3.0: about 144 ms at depth 2 and 229 ms at depth 3 per recording with 1 thread.
+- 1, 3 and 4 threads, with and without AVX2, Linux, Windows and ARM: the same output.
+- The new settings were chosen with these recordings in view, so other recordings may gain a little less.
+
+### Tried and left out in version 1.4
+
+- A filter length chosen for each signal, from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more
+  next to strong ones, but in the shifted recordings it gained 12 and lost 42 messages: it takes a weak station close by for
+  fading.
+- Subtracting twice with the same filter, which follows changes better: less than that.
+- Measuring the noise of each tone again with what the error correction has learnt: nothing.
+- The longer filter only near the signals found: hardly faster, and finds less than half as much.
+
 ## Keep everything, and a second try
 
 Version 1.3 finds more at depth 2 and 3, with and without `--extra-deep`. Depth 1 is unchanged.
@@ -26,13 +99,7 @@ Version 1.3 finds more at depth 2 and 3, with and without `--extra-deep`. Depth 
   try or from depth 3 has to explain the recording better than chance, as with the tracker before. That halves the false
   decodes and costs less than 0.1% of the messages.
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 |
-|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 |
-| Depth 3 | 415 | 429 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 |
+The messages in the 54 recordings are in the [table above](#results-of-version-14).
 
 | | Shifted, 1.2.1 | 1.3.0 | 1 thread, 1.2.1 | 1.3.0 |
 |---|---|---|---|---|
@@ -72,7 +139,7 @@ messages, and even signals of +16 dB could be missing.
   be among the 217 that were left out, although its second value was the best of all.
 - Now all frequencies count. The limit is from WSJT-X: `MAXPRECAND` in its `sync8`, still there in version 3.0.2.
 
-The messages in the 54 recordings are in the [table above](#keep-everything-and-a-second-try), 1.2.0 against 1.2.1.
+The messages in the 54 recordings are in the [table above](#results-of-version-14), 1.2.0 against 1.2.1.
 
 | | Shifted, 1.2.0 | 1.2.1 | Time |
 |---|---|---|---|
@@ -111,10 +178,10 @@ load them takes about 0.2 ms.
 - FFTW in the Windows release now uses AVX, too. Before, it had only SSE2, which takes 1.6 times as long.
 - The times are from an Intel Xeon. On another processor a different plan might be faster still.
 
-## Extra deep decoding
+## Extra deep decoding, version 1.1
 
-The option `--extra-deep` decodes weaker signals. Without it nothing changes: the output is the
-same for the 54 recordings at depth 1, 2 and 3, and with `--refine-fix`.
+The option `--extra-deep` decodes weaker signals. This is how it began; [version 1.4](#extra-deep-decoding-version-14) has all that it does
+now. Without it nothing changed: the output was the same for the 54 recordings at depth 1, 2 and 3, and with `--refine-fix`.
 
 ### The channel tracker (`csrc/track_impl.h`)
 

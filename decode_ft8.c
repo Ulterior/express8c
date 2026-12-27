@@ -15,6 +15,7 @@
 
 static __thread decodeArray* decodes;
 static __thread void* decode_context;
+static __thread bool beyond_depth2; // is this a stage of extra_deep?
 
 void* decode_context_get_for_thread(void) {
     return decode_context;
@@ -67,6 +68,7 @@ void* self,
     v.freq = *freq;
     v.nap = *nap;
     v.qual = *qual;
+    v.extra_deep = beyond_depth2;
 
     // append into the results if there is more space
     if (decodes->cnt < decodes->len) {
@@ -127,7 +129,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     decodes = outputArray; // assign thread local variable to get output
 
     const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
-    int iterations[ROUND_STAGES + 2];   // ends with a 0
+    int iterations[ROUND_STAGES + DEEP_STAGES + 1];   // ends with a 0
     memset(iterations, 0x0, sizeof(iterations));
 
     if (params->ndepth == DEPTH_FAST) {
@@ -140,11 +142,13 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         iterations[2] = STAGE_FULL;
         // all of depth 2 first, so that nothing it finds can be lost, then what goes beyond it
         if (extra_deep || params->ndepth >= DEPTH_DEEP || params->refine_fix) iterations[ROUND_STAGES] = STAGE_FULL;
+        if (extra_deep) iterations[ROUND_STAGES + 1] = STAGE_FULL;
     }
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
-        const bool again = i >= ROUND_STAGES;
+        const int again = i >= ROUND_STAGES ? i - ROUND_STAGES + 1 : 0;   // number of the stage beyond depth 2
+        beyond_depth2 = again && extra_deep;
 
         ft8_decode_run(&mycallback,
         decode_context_ptr,

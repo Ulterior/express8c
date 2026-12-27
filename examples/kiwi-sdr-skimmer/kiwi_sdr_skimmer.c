@@ -23,6 +23,8 @@
 #include "../../csrc/pool.h"
 #include "../../decode_ft8.h"
 #include "../../ft8_constants.h"
+#include "../../json_line.h"
+#include "../../program_path.h"
 #include "../../wav.h"
 #include "kiwi.h"
 
@@ -30,7 +32,7 @@ typedef struct { kiwi_slot info; int16_t samples[NMAX]; } job;
 static struct {
     pthread_mutex_t lock; pthread_cond_t changed;
     job wait[KIWI_QUEUE]; int first, count; bool stop;
-    int depth; bool extra_deep; const char *save_dir;
+    int depth; bool extra_deep, json; double freq_khz; cty *countries; const char *save_dir;
     bool next;                         /* Enter was pressed */
     char late_from[KIWI_LABEL_LEN]; double late_s; bool late_new;      /* what decoder() found out about the delay */
 } D = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .depth = KIWI_DEPTH_DEFAULT};
@@ -84,6 +86,16 @@ static void find_delay(const kiwi_slot *slot, const decodeArray *found) {
     tell_delay(from, median);
 }
 
+static void print_json(const kiwi_slot *slot, const struct tm *utc, const decodeResult *r) {
+    char time[KIWI_JSON_TIME_LEN];
+    strftime(time, sizeof time, KIWI_JSON_TIME, utc);
+    fputs(time, stdout);
+    json_string(stdout, slot->receiver);
+    printf(KIWI_JSON_ROW, slot->level_dbm, slot->coverage, D.freq_khz, D.freq_khz + r->freq/HZ_PER_KHZ);
+    json_message(stdout, r, D.countries);
+    puts("}");
+}
+
 static void decode(job *j) {
     static decodeResult found[MAXDECODES];
     decodeArray out = {0, MAXDECODES, found};
@@ -102,8 +114,11 @@ static void decode(job *j) {
     fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm", utc.tm_hour, utc.tm_min, utc.tm_sec, j->info.receiver, j->info.level_dbm);
     if (j->info.coverage < 0.995) fprintf(stderr, "  (%.0f%% of the slot received)", 100*j->info.coverage);
     fputc('\n', stderr);
-    for (size_t i = 0; i < out.cnt; i++)
-        printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, found[i].snr, found[i].dr, found[i].freq, found[i].decoded);
+    for (size_t i = 0; i < out.cnt; i++) {
+        const decodeResult *r = &found[i];
+        if (D.json) print_json(&j->info, &utc, r);
+        else printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq, r->decoded);
+    }
     fflush(stdout);
     fprintf(stderr, "%zu message%s, decoded in %.2f s\n", out.cnt, out.cnt == 1 ? "" : "s", took);
     find_delay(&j->info, &out);
@@ -142,18 +157,6 @@ static void on_slot(const int16_t samples[NMAX], const kiwi_slot *slot) {
     pthread_mutex_unlock(&D.lock);
 }
 
-/* the path of this program, "" if unknown */
-static void own_path(char path[PATH_LEN]) {
-#ifdef _WIN32
-    DWORD len = GetModuleFileNameA(NULL, path, PATH_LEN);
-    path[len < PATH_LEN ? len : 0] = '\0';
-    for (char *p = path; *p; p++) if (*p == '\\') *p = '/';
-#else
-    ssize_t len = readlink("/proc/self/exe", path, PATH_LEN - 1);
-    path[len > 0 ? len : 0] = '\0';
-#endif
-}
-
 /* Waits for Enter. Reads without the C library, whose lock on stdin would hold up the end of the program. */
 static void *keyboard(void *arg) {
     char c;
@@ -176,13 +179,9 @@ static int load_list(const char *argv_list) {
         return n;
     }
     static const char *const place[] = {KIWI_LIST_FILE, KIWI_LIST_SOURCE};
-    char path[PATH_LEN];
-    own_path(path);
-    char *name = strrchr(path, '/');
-    name = name ? name + 1 : path;
     for (size_t i = 0; i < sizeof place/sizeof *place; i++) {
-        snprintf(name, sizeof path - (size_t)(name - path), "%s", place[i]);
-        if (kiwi_load_list(path) >= 0) return 0;
+        char path[PATH_LEN];
+        if (path_beside_program(place[i], path) && kiwi_load_list(path) >= 0) return 0;
     }
     return 0;                          /* fine with an address; kiwi_start tells if there is none */
 }
@@ -195,7 +194,9 @@ static int usage(FILE *f, const char *prog, int status) {
         "It also goes on to those when the given receiver fails.\n\n"
         "example: %s %.0f\n\n"
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
-        "  " OPT_EXTRA_DEEP "     search longer for weak signals\n"
+        "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR\n"
+        "  " OPT_JSON "           print each message as a JSON object\n"
+        "  " OPT_CTY "[=FILE] with " OPT_JSON ": add the country of the caller\n"
         "  " KIWI_OPT_LIST " FILE      another list of receivers, one address per line\n"
         "  " KIWI_OPT_USER " NAME      name in the receiver's list of users (" KIWI_USER_DEFAULT ")\n"
         "  " KIWI_OPT_PASSWORD " PW    password for the given address\n"
@@ -207,7 +208,7 @@ static int usage(FILE *f, const char *prog, int status) {
 
 int main(int argc, char **argv) {
     kiwi_config cfg = {.centre_hz = KIWI_CENTRE_DEFAULT, .width_hz = KIWI_WIDTH_DEFAULT, .user = KIWI_USER_DEFAULT};
-    const char *list = NULL;
+    const char *list = NULL, *ctyfile = NULL; bool wantcty = false;
     if (argc == 1) return usage(stdout, argv[0], EXIT_USAGE);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i+1] : NULL;
@@ -215,6 +216,9 @@ int main(int argc, char **argv) {
         const bool numeric = a[0] >= '0' && a[0] <= '9' && !*end;
         if (!strcmp(a, KIWI_OPT_HELP) || !strcmp(a, "-h")) return usage(stdout, argv[0], EXIT_OK);
         else if (!strcmp(a, OPT_EXTRA_DEEP)) D.extra_deep = true;
+        else if (!strcmp(a, OPT_JSON)) D.json = true;
+        else if (!strcmp(a, OPT_CTY)) wantcty = true;
+        else if (!strncmp(a, OPT_CTY_FILE, STR_LEN(OPT_CTY_FILE))) { wantcty = true; ctyfile = a + STR_LEN(OPT_CTY_FILE); }
         else if (v && !strcmp(a, KIWI_OPT_DEPTH))    { D.depth = atoi(v); i++; }
         else if (v && !strcmp(a, KIWI_OPT_LIST))     { list = v; i++; }
         else if (v && !strcmp(a, KIWI_OPT_USER))     { snprintf(cfg.user, sizeof cfg.user, "%s", v); i++; }
@@ -231,6 +235,9 @@ int main(int argc, char **argv) {
     if (D.depth < DEPTH_FAST || D.depth > DEPTH_DEEP) { fprintf(stderr, "the depth is 1, 2 or 3\n"); return EXIT_USAGE; }
     if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
     if (load_list(list) < 0) return EXIT_BAD_INPUT;
+    D.freq_khz = cfg.freq_khz;
+    if (wantcty && !D.json) { fprintf(stderr, OPT_CTY " needs " OPT_JSON "\n"); return EXIT_USAGE; }
+    if (wantcty && !(D.countries = cty_load(ctyfile))) { fprintf(stderr, "cannot read %s\n", ctyfile ? ctyfile : CTY_FILE); return EXIT_BAD_INPUT; }
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -257,6 +264,7 @@ int main(int argc, char **argv) {
     kiwi_stop();
     pthread_mutex_lock(&D.lock); D.stop = true; pthread_cond_signal(&D.changed); pthread_mutex_unlock(&D.lock);
     pthread_join(thread, NULL);
+    cty_free(D.countries);
     ft8_pool_stop();
     return status;
 }

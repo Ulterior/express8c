@@ -10,6 +10,10 @@
  * number h at h + TRK_PHASES/2; behind: the same seen backwards. */
 typedef struct { int levels, lo, hi; float stay, odds, ahead[TRK_PHASES], behind[TRK_PHASES]; } track_model;
 
+/* A low-pass filter for the amplitude of a signal, see subtractft8.c. c, s: a turn over the window, within a block; rot: the
+ * same at each block; end: correction for the part of the window that hangs over the ends of the signal. */
+typedef struct { float c[SUBD], s[SUBD]; int blocks; double rot_c[SUBROT_MAX], rot_s[SUBROT_MAX], end[2][SUBROT_MAX/2+2], sum; } sub_filter;
+
 typedef struct {
     /* LDPC graph. An edge is (slot, check); chk_bit gives its bit, bit_edge the
      * three edges of a bit as slot*NCHK_PAD+check. Missing 7th slots point at
@@ -37,9 +41,7 @@ typedef struct {
     double ph_cum[PULSE_SYMBOLS][NSPS/PHB+1];
     float  ph_dev[PULSE_SYMBOLS][NSPS];
     float  ramp[NSPS/RAMP_FRACTION];
-    /* subtraction low-pass filter */
-    float  flt_c[SUBD], flt_s[SUBD];
-    double rot_c[SUBROT], rot_s[SUBROT], filt_end[2][SUBROT/2+2], filt_sum;
+    sub_filter filter[SUB_FILTERS];
 } ft8_tables;
 
 extern ft8_tables ft8_tab;

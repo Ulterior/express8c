@@ -5,10 +5,13 @@
  * the audio is coming in: decode; subtract those signals from fresh audio;
  * decode what is left. Each stage makes up to 3 passes of
  *     sync8  ->  ft8b on every candidate  ->  subtract the signals found.
- * That is depth 2. For everything beyond it stage 50 runs once more (again): all
+ * That is depth 2. For everything beyond it stage 50 runs once more (again = 1): all
  * signals found so far are taken out of fresh audio, with the corrected time
  * refinement (subtractft8.c), and depth 3 or the channel tracker (track) looks at
- * what is left. It only adds messages, so nothing that depth 2 decodes can be lost.
+ * what is left. With the tracker it then runs a third time (again = 2), with a longer
+ * filter for the subtraction, which leaves more of the stations that are almost on
+ * top of another one. These stages only add messages, so nothing that depth 2 decodes
+ * can be lost.
  *
  * All candidates of a pass see the same audio, so they run in parallel. Their
  * results are then used in candidate order, so the output does not depend on
@@ -21,7 +24,7 @@
 #include "ft8b.h"
 #include "pool.h"
 extern void ft8apset(char*,char*,int*,int*,int*,void*,size_t,size_t);
-extern void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine);
+extern void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine, int *start);
 extern int  sync8(ft8_state *S, int *nfa, int *nfb, float syncmin, int nfqso, int maxcand, int nzhsym, float *candidate, float *sbase);
 extern void unpack77_w(char *c77, int nrx, char *msg, int *success, void *ctx);
 extern void *ctx_fd_itone_save(void*),*ctx_fd_f1_save(void*),*ctx_fd_lsubtracted(void*),*ctx_fd_allmessages(void*),
@@ -50,7 +53,8 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
                     int napwid, char *mycall12, char *hiscall12, int again, int track) {
     (void)nutc;
     ft8_state *S = ctx_state(ctx);
-    S->refine_fix = again;
+    S->refine_fix = again > 0;
+    S->filter = &ft8_tab.filter[again > 1 ? FILTER_LONG : FILTER_NORMAL];
     float *dd = S->dd, *dd1 = S->dd1, *f1_save = ctx_fd_f1_save(ctx), *xdt_save = ctx_fd_xdt_save(ctx);
     int *itone_save = ctx_fd_itone_save(ctx), *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
     char *messages = ctx_fd_allmessages(ctx);
@@ -58,7 +62,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
 
     if (again) {
         load(dd, iwave, 0);
-        for (int i = 0; i < S->nfound; i++) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1);
+        if (again == 1) S->nstart = 0;
+        for (; S->nstart < S->nfound; S->nstart++) S->start[S->nstart] = NO_START;
+        for (int i = 0; i < S->nfound; i++) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1, &S->start[i]);
     }
     if (nzhsym == STAGE_EARLY || ndepth == DEPTH_FAST || nagain) load(dd, iwave, 0);
     if (nzhsym == STAGE_EARLY || ndepth == DEPTH_FAST || nagain) state_new_audio(S);
@@ -69,7 +75,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         if (S->diverged) memcpy(dd, dd1, sizeof(float)*NMAX);           /* the first nclean are out already */
         for (int i = 0; i < ndecodes; i++) {
             subtracted[i] = early(xdt_save[i]);
-            if (subtracted[i] && i >= S->nclean) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 0);
+            if (subtracted[i] && i >= S->nclean) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 0, NULL);
         }
         memcpy(dd1, dd, sizeof(float)*NMAX);
         return;
@@ -77,7 +83,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     if (nzhsym == STAGE_FULL && *ndec_early >= 1 && !nagain) {         /* continue from there, with the end as received */
         int n = STAGE_MIDDLE*STAGE_SAMPLES;
         memcpy(dd, dd1, sizeof(float)*n); load(dd, iwave, n);
-        for (int i = 0; i < ndecodes; i++) if (!subtracted[i]) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1);
+        for (int i = 0; i < ndecodes; i++) if (!subtracted[i]) subtractft8(S, itone_save + i*NSYMBOLS, f1_save[i], xdt_save[i], 1, NULL);
     }
     /* the messages this stage has found; ndecodes counts those of the stages before it, too */
     unsigned char mine[MAXDECODES]; int found = ndecodes;
@@ -136,7 +142,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
                     && (int)(xdt_save[ndecodes-1]*(float)FT8_FS + 1.0f) == (int)(r->xdt*(float)FT8_FS + 1.0f)) S->nclean++;
                 else { memcpy(dd1, dd, sizeof(float)*NMAX); S->diverged = 1; }
             }
-            subtractft8(S, r->itone, r->f1, r->xdt, 0);
+            subtractft8(S, r->itone, r->f1, r->xdt, 0, NULL);
         }
     }
     free(R);
