@@ -50,13 +50,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -255,10 +255,23 @@ load them takes about 0.2 ms.
 - They made version 1.1.3 faster by 9 to 17%, and its output for the 54 recordings was that of 1.1.2, byte for byte.
 - Corrected in 1.4.6: FFTW ignores a stored plan without a word if one of its routines does not fit the processor. With AVX that happened to the
   plan for 45000 points, so FFTW used its guess. Now there is a list for AVX and one for SSE2, each found on its own.
-- On ARM, for example the Raspberry Pi, FFTW still guesses. The plans that earlier versions had for it never matched. That costs only
-  time.
+- The plans that earlier versions had for ARM never matched, so on the Raspberry Pi FFTW used its guess, too. Since 1.4.7 it has its own
+  plans, see below.
 - FFTW in the Windows release now uses AVX, too. Before 1.1.3, it had only SSE2, which takes 1.6 times as long.
 - The times are from an Intel Xeon. On another processor a different plan might be faster still.
+
+The plans for ARM were searched and measured on a Raspberry Pi 5:
+
+| Transform | Guessed | Stored plan |
+|---|---|---|
+| 1920 | 12.0 us | 7.6 us |
+| 3200 | 19.3 us | 13.6 us |
+| 96000 | 1515 us | 700 us |
+| 45000 | 549 us | 358 us |
+| 12000 | 140 us | 69 us |
+
+By these times all transforms of a busy slot together take 49 instead of 75 ms at depth 2, and 173 instead of 265 ms at depth 3 with
+`--extra-deep`, shared by the threads. The rest of the work is not affected.
 
 ## Extra deep decoding, version 1.1
 

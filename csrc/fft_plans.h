@@ -2,9 +2,9 @@
 /* fft_plans.h -- the fastest FFTW plans for the lengths in fft.c, found once with FFTW_PATIENT, in the text form
  * that FFTW calls wisdom. Searching takes FFTW from seconds to minutes; reading these takes a fraction of a millisecond.
  *
- * There is a list for processors with AVX and one for SSE2. A routine or a length that does not fit the processor makes FFTW ignore that
- * plan without a word, so check with fftwf_print_plan after a change. For all other processors, and for a length that is not here, FFTW
- * makes a plan of its own. */
+ * There is a list for processors with AVX, one for SSE2, and one for ARM, found on a Raspberry Pi 5. A routine or a length that does not
+ * fit the processor makes FFTW ignore that plan without a word, so check with fftwf_print_plan after a change. For all other
+ * processors, and for a length that is not here, FFTW makes a plan of its own. */
 #ifndef FT8_FFT_PLANS_H
 #define FT8_FFT_PLANS_H
 
@@ -78,4 +78,37 @@
     PLAN_LOOP("0", "#x8488ab23 #x1dc56eb4 #x59d988c5 #xe3931563") \
     PLAN_STEP("n2fv_12_sse2", "#xfa515086 #x0b520d6f #xfbabb238 #x6965035b") \
     PLAN_LOOP("0", "#x84c5d371 #x063bf1ad #x65839e11 #xf5a75468")
+
+#define FFT_PLANS_NEON \
+    /* 1920, spectra: NH_SPEC */ \
+    PLAN_STEP("n2fv_6_neon", "#xfd5a65cb #xf75984ea #xa8fcb271 #x0d149c01") \
+    PLAN_STEP("t2fv_16_neon", "#xfdd8fcb4 #x594fc704 #x27fd452f #xc597280a") \
+    PLAN_LOOP("0", "#x3637f7b5 #x0a4e3ed5 #xfc169931 #xcb932ea8") \
+    PLAN_STEP("t2fv_20_neon", "#x952f8494 #x3a77aa53 #xe745720c #x6756ba7f") \
+    /* 96000, the recording: DS_NFFT1/2 */ \
+    PLAN_LOOP("0", "#x37208d65 #x97e4c772 #x2462e191 #xfd9d3c9f") \
+    PLAN_STEP("t2fv_20_neon", "#x264decca #xd23aabb6 #x7be01242 #xe04f6578") \
+    PLAN_LOOP("0", "#xaf91107d #x9798277a #x1e7866e3 #x8572bf34") \
+    PLAN_STEP("n2fv_20_neon", "#x20f14ad4 #xcbbb2895 #xfb8aff52 #x31489c3f") \
+    PLAN_STEP("t2fv_20_neon", "#x2070e8a1 #xbac4b3df #xa0725af5 #x6939f418") \
+    PLAN_STEP("t1fv_12_neon", "#x98eb0422 #x1d79e699 #xf959f13b #xc0b57ccb") \
+    /* 3200, a candidate: NFFT_DS */ \
+    PLAN_LOOP("0", "#x26badd3c #x273203d5 #xcc545e2d #x4c19bb83") \
+    PLAN_STEP("t2bv_20_neon", "#xeee0a659 #xc3915b83 #x73d12fd8 #x07e42f59") \
+    PLAN_STEP("t2bv_8_neon", "#xd66caac0 #xbce1c143 #xdc818991 #xef5ecd58") \
+    PLAN_STEP("n2bv_20_neon", "#x0e47f0ae #x978f8f2b #x5abf4ff0 #x5e6a792d") \
+    /* 45000, time refinement: TRIAL_NFFT */ \
+    PLAN_STEP("t1fv_15_neon", "#x24d77289 #xf5bf76cb #xcfad270b #xc6f1eb3e") \
+    PLAN_LOOP("0", "#x94c3fb94 #x705ccf71 #x87866b69 #x1907b70b") \
+    PLAN_LOOP("1", "#x95fda77a #x5a4ed657 #xd222b73e #x8fa4e963") \
+    PLAN_STEP("t2fv_10_neon", "#x76d426ce #x3d1e46c5 #x08b47d82 #x203b4abe") \
+    PLAN_STEP("t1fv_15_neon", "#xd63a0559 #x769bef66 #xfb319e09 #x65e4d08b") \
+    PLAN_STEP("n1fv_20_neon", "#x169a2bda #xa2af56c3 #xd9ee051e #x2ef76d5d") \
+    /* 12000, the corrected one: ZOOM_NFFT */ \
+    PLAN_LOOP("0", "#xc15ab977 #x5a36fd6d #x25592ecb #xfe1b9b94") \
+    PLAN_STEP("t2fv_10_neon", "#xe82325e5 #xc59fb074 #xaf7210f5 #x49ad351d") \
+    PLAN_LOOP("0", "#x437dbd2a #xa18e1ed4 #x7f77be25 #x06042a0e") \
+    PLAN_STEP("t2fv_10_neon", "#xbc254a0c #xe490ccc3 #xb58aa663 #x7275451d") \
+    PLAN_STEP("n2fv_6_neon", "#xe5ec514f #xd5782d9d #xb284dadc #x36becc7a") \
+    PLAN_STEP("t2fv_20_neon", "#x6441211c #x6a408fb6 #x5a67da6d #x539e61d5")
 #endif
