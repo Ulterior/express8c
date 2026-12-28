@@ -29,6 +29,13 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
   lags. All 375 sums are different.
 - **Ending the search in `osd` early** when the smallest possible weight of the flipped bits is too large. That could skip 12 to 21% of the
   pairs, in a small part of the routine. Most candidates are noise, and for noise the best distance is large.
+- **Smaller tables in `osd` for the weight of the parity bits:** 21 tables of 16 instead of 11 of 256 take 16.3 instead of 15.8 us per call, and
+  no table at all 18.7 us. The output is the same.
+- **A sort for just the 174 values in `osd`,** 3 passes of 11 bits: 16.8 instead of 15.8 us per call.
+- **Fewer runs of `osd` in the last round of the second tries:** saves about 10% of its time, but loses 5 messages in the 54 recordings, 28 in
+  149 slots and 43 in 240 synthetic recordings.
+- **The tracker's soft bits before `osd` runs on those of single symbols:** the tracker's decode only 2% of the candidates that get there, so
+  it would save next to nothing.
 - **Counting the failed checks in `bp` without a loop:** no measurable gain.
 - **Keeping the sums over the tones and the run of the first model** in the tracker for its next call: 0.7%.
 - **Sliding windows instead of lane permutations** in the tracker (`wander`): no faster, probably because the processor has to wait for values
