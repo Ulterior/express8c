@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.4.5"
+#define EXPRESS8C_VERSION "1.4.6"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -115,8 +115,14 @@
 #define TRIAL_LEN  (NMAX+2)     /* samples of the rest that is measured        */
 #define TRIAL_PAD_IN   14       /* gaps in its buffer, which keep what follows aligned */
 #define TRIAL_PAD_FFT  16
-#define TRIAL_NFFT     45000    /* half the real FFT that measures the rest ... */
-#define TRIAL_NFFT_FIX 90000    /*   ... and with the corrected refinement     */
+#define TRIAL_NFFT     45000    /* half the real FFT that measures the rest */
+/* the corrected refinement measures only the band of the signal, which a filter cuts out */
+#define ZOOM           15       /* the output of the filter is needed at every 15th sample. It is a sum of as many samples ... */
+#define ZOOM_ORDER     3        /*   ... this many times over */
+#define ZOOM_ROW       16       /* a block of samples and one more, for SIMD */
+#define ZOOM_NFFT      (NMAX/ZOOM)      /* 12000, the FFT of that output */
+#define ZOOM_BLK       (NWAVE/ZOOM)     /* 10112, the blocks of samples in a signal */
+#define ZOOM_GAINS     480      /* bins from the middle of the band to its ends, and some more */
 
 /* ==== 3  decoder settings ================================================== */
 

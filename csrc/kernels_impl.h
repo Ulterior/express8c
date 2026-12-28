@@ -452,44 +452,42 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         if (!(absllr[i] <= LLR_LIMIT)) { *nhard = -1; *dmin = 0.0f; return; }
     }
     rank_floats(absllr, LDPC_N, order);
-    /* generator with its columns in decreasing reliability, packed by rows */
-    for (int c = 0; c < CODE_WORDS; c++) {
+    /* The generator with its columns in decreasing reliability, kept by columns: word k of column c, 32 of its 91 bits, is col[k*NC+c].
+     * To add the pivot row to the others then means to add one mask to all columns that have its bit. */
+    enum { NC = (LDPC_N + LANES-1)/LANES*LANES, HW = CODE_WORD_BITS/2 };
+    ALIGNED_LOCAL(uint32_t, col, 3*NC);
+    memset(col, 0, sizeof(uint32_t)*3*NC);
+    for (int i = 0; i < LDPC_N; i++) {
+        idx[i] = order[LDPC_N-1-i] - 1; const uint64_t *q = T->gcol[idx[i]];
+        col[i] = (uint32_t)q[0]; col[NC+i] = (uint32_t)(q[0] >> HW); col[2*NC+i] = (uint32_t)q[1];
+    }
+    /* reduce to systematic form; a row's pivot is searched up to OSD_PIVOT_EXTRA columns
+     * past the information bits */
+    for (int id = 0; id < LDPC_K; id++) {
+        const int wd = id/HW, sh = id % HW; uint32_t *has_row = col + wd*NC; int c = id;
+        while (c < LDPC_K + OSD_PIVOT_EXTRA && !(has_row[c] >> sh & 1)) c++;
+        if (c == LDPC_K + OSD_PIVOT_EXTRA) { regular = 0; continue; }
+        uint32_t m[3];
+        for (int k = 0; k < 3; k++) { m[k] = col[k*NC+c]; col[k*NC+c] = col[k*NC+id]; col[k*NC+id] = m[k]; }
+        int s = idx[id]; idx[id] = idx[c]; idx[c] = s;
+        m[wd] ^= 1u << sh;
+        if (!(m[0] | m[1] | m[2])) continue;                   /* an information bit: nothing to add */
+        const v8i m0 = SET8I((int)m[0]), m1 = SET8I((int)m[1]), m2 = SET8I((int)m[2]);
+        for (int i = regular ? id/LANES*LANES : 0; i < NC; i += LANES) {     /* the columns before have a single 1 */
+            v8i has = (*(v8i *)(has_row + i) << (HW-1 - sh)) >> (HW-1);
+            *(v8i *)(col + i) ^= m0 & has; *(v8i *)(col + NC + i) ^= m1 & has; *(v8i *)(col + 2*NC + i) ^= m2 & has;
+        }
+    }
+    for (int c = 0; c < CODE_WORDS; c++) {                      /* and now by rows */
         uint64_t lo[CODE_WORD_BITS], hi[CODE_WORD_BITS];
         for (int b = 0; b < CODE_WORD_BITS; b++) {
             int i = CODE_WORD_BITS*c + b;
-            if (i < LDPC_N) { idx[i] = order[LDPC_N-1-i] - 1; lo[b] = T->gcol[idx[i]][0]; hi[b] = T->gcol[idx[i]][1]; }
-            else lo[b] = hi[b] = 0;
+            lo[b] = i < LDPC_N ? col[i] | (uint64_t)col[NC+i] << HW : 0; hi[b] = i < LDPC_N ? col[2*NC+i] : 0;
         }
         KN(transpose64)(lo); KN(transpose64)(hi);
         for (int r = 0; r < CODE_WORD_BITS; r++) g[c*NR + r] = lo[r];
         for (int r = CODE_WORD_BITS; r < LDPC_K; r++) g[c*NR + r] = hi[r-CODE_WORD_BITS];
         g[c*NR + LDPC_K] = 0;
-    }
-    /* reduce to systematic form; a row's pivot is searched up to OSD_PIVOT_EXTRA columns
-     * past the information bits */
-    for (int id = 0; id < LDPC_K; id++) {
-        uint64_t p[CODE_WORDS] = {g[id], g[NR+id], g[2*NR+id]};
-        int col = -1, wd = id >> CODE_WORD_SHIFT; uint64_t x = p[wd] >> (id & CODE_WORD_MASK);
-        if (x) col = id + __builtin_ctzll(x);
-        else if (wd == 0 && p[1]) col = CODE_WORD_BITS + __builtin_ctzll(p[1]);
-        if (col < 0 || col > LDPC_K + OSD_PIVOT_EXTRA - 1) { regular = 0; continue; }
-        uint64_t *gw = g + wd*NR; int sh = id & CODE_WORD_MASK;
-        if (col != id) {                                       /* swap the two columns */
-            uint64_t *gc = g + (col >> CODE_WORD_SHIFT)*NR; int sc = col & CODE_WORD_MASK;
-            for (int r = 0; r < NR; r += 4) {
-                v4u u = *(v4uu *)(gw + r), v = *(v4uu *)(gc + r), dif = ((u >> sh) ^ (v >> sc)) & (v4u){1,1,1,1};
-                if (gw == gc) *(v4uu *)(gw + r) = u ^ (dif << sh) ^ (dif << sc);
-                else { *(v4uu *)(gw + r) = u ^ (dif << sh); *(v4uu *)(gc + r) = v ^ (dif << sc); }
-            }
-            int t = idx[id]; idx[id] = idx[col]; idx[col] = t;
-            for (int c = 0; c < CODE_WORDS; c++) p[c] = g[c*NR + id];
-        }
-        const v4u one = {1,1,1,1}; v4u p0 = {p[0],p[0],p[0],p[0]}, p1 = {p[1],p[1],p[1],p[1]}, p2 = {p[2],p[2],p[2],p[2]};
-        for (int r = 0; r < NR; r += 4) {
-            v4u mask = -((*(v4uu *)(gw + r) >> sh) & one);
-            *(v4uu *)(g + r) ^= p0 & mask; *(v4uu *)(g + NR + r) ^= p1 & mask; *(v4uu *)(g + 2*NR + r) ^= p2 & mask;
-        }
-        for (int c = 0; c < CODE_WORDS; c++) g[c*NR + id] = p[c];       /* the pivot row itself stays */
     }
     for (int i = 0; i < LDPC_N; i++) {
         w[i] = absllr[idx[i]];
@@ -526,7 +524,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         }
     }
     /* three flipped bits a > b > c */
-    uint16_t head[1 << OSD_TAU], next[NPAIR+1]; uint8_t pb[NPAIR+1], pc_[NPAIR+1];
+    uint16_t head[1 << OSD_TAU], next[NPAIR+1]; uint16_t pair[NPAIR+1];
     const unsigned mt = (1u << OSD_TAU) - 1; int np = 0;
     memset(head, 0, sizeof head);
     /* weight of any 8 parity bits, to reject a triple with 11 look-ups. The exact
@@ -543,7 +541,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     for (int ia = 2; ia < nr; ia++) {
         for (int ic = ia-2; ic >= 0; ic--) {                   /* add the pairs whose larger bit is the previous one */
             unsigned p = pat14[ia-1] ^ pat14[ic];
-            np++; pb[np] = row[ia-1]; pc_[np] = row[ic]; next[np] = head[p]; head[p] = (uint16_t)np;
+            np++; pair[np] = (uint16_t)(row[ia-1] << BYTE_BITS | row[ic]); next[np] = head[p]; head[p] = (uint16_t)np;
         }
         int a = row[ia];
         uint64_t ea[CODE_WORDS] = {e0[0]^g[a], e0[1]^g[NR+a], e0[2]^g[2*NR+a]};
@@ -551,7 +549,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         int hit[OSD_TAU+1], nhit = 0;                              /* without branches: most slots are empty */
         for (int i = 0; i <= OSD_TAU; i++) { int q = head[pat ^ ((1u << i) >> 1)]; hit[nhit] = q; nhit += q != 0; }
         for (int i = 0; i < nhit; i++) for (int q = hit[i]; q; q = next[q]) {
-            int b = pb[q], c = pc_[q]; uint64_t e[CODE_WORDS];
+            int b = pair[q] >> BYTE_BITS, c = pair[q] & BYTE_MASK; uint64_t e[CODE_WORDS];
             for (int k = 0; k < CODE_WORDS; k++) e[k] = ea[k] ^ g[k*NR + b] ^ g[k*NR + c];
             if (regular) {
                 uint64_t lo = PAR(e), hi = e[2] >> (LDPC_K - CODE_WORD_BITS);
@@ -661,11 +659,28 @@ KFN void KN(sub_apply)(const float *x, float *y, const float *cr, const float *c
     }
 }
 
+KFN void KN(zoom)(const float *x, const float *taps, float *out, int n) {
+    v4f one = {0,0,0,0}, two = one;                            /* what the next two outputs (real, imaginary) have so far */
+    for (int b = 0; b < n; b++, x += ZOOM) {
+        const v8f x0 = LD8(x), x1 = LD8(x + LANES); v8f re[ZOOM_ORDER], im[ZOOM_ORDER];
+        for (int k = 0; k < ZOOM_ORDER; k++) {
+            const float *r = taps + k*ZOOM_ROW, *i = r + ZOOM_ORDER*ZOOM_ROW;
+            re[k] = x0*LD8(r) + x1*LD8(r + LANES); im[k] = x0*LD8(i) + x1*LD8(i + LANES);
+        }
+        u8f a, c;                                              /* the parts for this output and the next one, and for the one after */
+        a.v = KN(hadd)(KN(hadd)(re[0], im[0]), KN(hadd)(re[1], im[1])); c.v = KN(hadd)(KN(hadd)(re[2], im[2]), SET8(0.0f));
+        const v4f now = a.q[0] + a.q[1], after = c.q[0] + c.q[1], done = one + now;
+        out[2*b] = done[0]; out[2*b+1] = done[1];
+        one = two + SHUF4(now, now, 2, 3, 2, 3); two = after;
+    }
+    out[2*n] = one[0]; out[2*n+1] = one[1]; out[2*n+2] = two[0]; out[2*n+3] = two[1];
+}
+
 #include "track_impl.h"
 
 static const ft8_kernels KN(kernels) = {
     KN(real_power), KN(real_band), KN(band_change), KN(sync_bins), KN(sync_power), KN(demod),
-    KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply),
+    KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply), KN(zoom),
     KN(track_quick), KN(track_prepare), KN(track)
 };
 

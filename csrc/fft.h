@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "../ft8_constants.h"
 /* All transforms are complex and out of place; buffers come from ft8_alloc. */
-enum { FFT_SPECTRUM, FFT_RECORDING, FFT_CANDIDATE_INV, FFT_TRIAL, FFT_TRIAL_FIX, FFT_COUNT };
+enum { FFT_SPECTRUM, FFT_RECORDING, FFT_CANDIDATE_INV, FFT_TRIAL, FFT_ZOOM, FFT_COUNT };
 void ft8_fft_init(void);
 void ft8_fft(int which, const float *in, float *out);
 void *ft8_alloc(size_t bytes);         /* aligned for FFTW; NULL never returned */

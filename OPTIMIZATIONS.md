@@ -50,13 +50,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 |
-|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -213,27 +213,51 @@ The messages in the 54 recordings are in the [table above](#results-of-version-1
 - What still depends on the shift are signals close to the limit, mostly next to much stronger ones.
 - Tried and left out: a third start time for each frequency. It finds 0.2% more and takes 3 to 8% longer.
 
+## A shorter way to refine the time
+
+Before a signal is subtracted, three start times are compared by the power that each leaves in the band of the signal. Depth 3 and
+`--extra-deep` measured it with a Fourier transform of 90,000 points, of which they used about 940. Since version 1.4.6 a filter cuts out the
+band first (`band_power` in `csrc/subtractft8.c`):
+
+- The filter is a sum of 15 samples, 3 times over, moved to the middle of the band. Its output is needed only at every 15th sample, so
+  12,000 points are enough.
+- The bands that then land on the wanted one are weakened to less than 1/10,000. What the filter does to the wanted band is known, and
+  undone.
+- The three buffers are 156,000 values smaller each, which saves about 2 MB of memory.
+
+The second stage of the error correction now also keeps its matrix by columns. A row is then added to the
+others in 8 columns at a time.
+
+| 54 recordings, 1 thread | 1.4.5 | 1.4.6 |
+|---|---|---|
+| Depth 2 | 35.1 ms | 33.8 ms |
+| Depth 3 | 84.3 ms | 75.7 ms |
+| Depth 2, `--extra-deep` | 139.7 ms | 128.2 ms |
+| Depth 3, `--extra-deep` | 254.2 ms | 235.9 ms |
+
+In 27 busy slots from a KiwiSDR the gains were 5%, 14%, 9% and 8%. All messages were the same as with 1.4.5 in the 54 recordings and 294 slots. In
+two slots one quality figure changed slightly.
+
 ## Stored FFT plans
 
 FFTW can split a transform into steps in many ways. Until version 1.1.2 it guessed which one is fastest. The best ones
 are now in `csrc/fft_plans.h`. FFTW found them in a complete search (`FFTW_PATIENT`), which took from seconds to minutes; to
 load them takes about 0.2 ms.
 
-| Transform | Used for | Before | Stored plan |
-|---|---|---|---|
-| 1920 | spectra | 2.4 us | 1.5 us |
-| 3200 | each candidate | 5.4 us | 2.8 us |
-| 96000 | spectrum of the recording | 244 us | 142 us |
-| 45000 | time refinement | 134 us | 74 us |
-| 90000 | the same with `--extra-deep` | 235 us | 157 us |
+| Transform | Used for | Guessed, AVX | Stored plan, AVX | Stored plan, SSE2 |
+|---|---|---|---|---|
+| 1920 | spectra | 2.4 us | 1.5 us | 2.4 us |
+| 3200 | each candidate | 5.4 us | 2.7 us | 4.4 us |
+| 96000 | spectrum of the recording | 244 us | 140 us | 220 us |
+| 45000 | time refinement | 127 us | 73 us | 111 us |
+| 12000 | the same at depth 3 and with `--extra-deep` | 29 us | 13 us | 22 us |
 
-- Averages over the 54 recordings, 1 thread, decoding only: depth 1 16.7 to 13.9 ms, depth 2 32.6 to 28.5 ms, depth 3 68.7 to
-  62.2 ms, depth 2 with `--extra-deep` 77.3 to 69.1 ms, depth 3 142.8 to 130.2 ms.
-- The output for the 54 recordings is identical to that of 1.1.2, byte for byte, in these five settings.
-- The plans have the same steps for AVX, SSE2 and, since 1.1.4, NEON, the vector unit of ARM processors, so the results are
-  the same on all of them.
-- If FFTW lacks one of the routines, it refuses the stored plans and makes its own as before. The output is the same.
-- FFTW in the Windows release now uses AVX, too. Before, it had only SSE2, which takes 1.6 times as long.
+- They made version 1.1.3 faster by 9 to 17%, and its output for the 54 recordings was that of 1.1.2, byte for byte.
+- Corrected in 1.4.6: FFTW ignores a stored plan without a word if one of its routines does not fit the processor. With AVX that happened to the
+  plan for 45000 points, so FFTW used its guess. Now there is a list for AVX and one for SSE2, each found on its own.
+- On ARM, for example the Raspberry Pi, FFTW still guesses. The plans that earlier versions had for it never matched. That costs only
+  time.
+- FFTW in the Windows release now uses AVX, too. Before 1.1.3, it had only SSE2, which takes 1.6 times as long.
 - The times are from an Intel Xeon. On another processor a different plan might be faster still.
 
 ## Extra deep decoding, version 1.1

@@ -13,7 +13,7 @@
 
 static const struct { int n, sign; } spec[FFT_COUNT] = {
     [FFT_SPECTRUM] = {NH_SPEC, FFTW_FORWARD}, [FFT_RECORDING] = {DS_NFFT1/2, FFTW_FORWARD},
-    [FFT_CANDIDATE_INV] = {NFFT_DS, FFTW_BACKWARD}, [FFT_TRIAL] = {TRIAL_NFFT, FFTW_FORWARD}, [FFT_TRIAL_FIX] = {TRIAL_NFFT_FIX, FFTW_FORWARD} };
+    [FFT_CANDIDATE_INV] = {NFFT_DS, FFTW_BACKWARD}, [FFT_TRIAL] = {TRIAL_NFFT, FFTW_FORWARD}, [FFT_ZOOM] = {ZOOM_NFFT, FFTW_FORWARD} };
 static fftwf_plan plan[FFT_COUNT];
 static pthread_once_t once[FFT_COUNT] = {PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT};
 static pthread_mutex_t planner = PTHREAD_MUTEX_INITIALIZER;     /* FFTW's planner is not thread-safe */
@@ -34,7 +34,7 @@ static void stored_plans(void) {
     if (done) return;
     done = 1;
     char *own = fftwf_export_wisdom_to_string(), *end = own ? strchr(own, '\n') : NULL;
-    static const char *const plans[] = {FFT_PLANS("avx"), FFT_PLANS("sse2"), FFT_PLANS("neon")};      /* the best first */
+    static const char *const plans[] = {FFT_PLANS_AVX, FFT_PLANS_SSE2};      /* the best first */
     for (size_t i = 0; end && i < sizeof plans/sizeof *plans && !offer(own, (size_t)(end + 1 - own), plans[i]); i++) {}
     free(own);
 }

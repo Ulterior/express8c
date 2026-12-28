@@ -52,6 +52,9 @@ typedef struct {
     void (*sub_amplitude)(const subsum_t *sums, const sub_filter *F, float *ar, float *ai);
     /* y[0..NSPS) = x - 2 Re(amplitude * phasor), amplitude linear between block edges */
     void (*sub_apply)(const float *x, float *y, const float *cr, const float *ci, const float *ar, const float *ai);
+    /* A filter whose output is needed at every 15th sample: x has n blocks of 15 and one sample more, out gets n + 2 complex values.
+     * taps: 3 times 15 real parts and a 0, then the imaginary ones, for the latest block first */
+    void (*zoom)(const float *x, const float *taps, float *out, int n);
     /* channel tracker, see track_impl.h */
     float (*track_quick)(const demod_t *d);
     void  (*track_prepare)(const demod_t *d, const int *tone, const float *uneven, int hit, track_t *T);

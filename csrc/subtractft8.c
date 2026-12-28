@@ -17,7 +17,9 @@
  * The last stage of --extra-deep uses a longer window (S->filter). It follows a changing amplitude less well, but leaves alone
  * what a second station only a few Hz away adds to it. */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include "../ft8_constants.h"
 #include "state.h"
 #include "fft.h"
@@ -62,10 +64,42 @@ static void apply_task(void *arg, int t) {
     }
 }
 
+/* The filter that cuts out the band around a bin of the 180,000-point spectrum. It is 0 in the middle of each band that lands on the wanted
+ * one when only every 15th sample is kept, and below 1e-4 in all of them. What it does to the wanted band is known and undone. */
+static double zoom_shape[ZOOM_ORDER*ZOOM];                     /* its taps, for a band around 0 Hz */
+static float zoom_undo[ZOOM_GAINS];                            /* for the power, by the distance from the middle */
+static pthread_once_t zoom_once = PTHREAD_ONCE_INIT;
+static void zoom_init(void) {
+    zoom_shape[0] = 1.0;
+    for (int n = 0; n < ZOOM_ORDER; n++)
+        for (int i = ZOOM_ORDER*ZOOM - 1; i >= 0; i--)
+            for (int k = 1; k < ZOOM && k <= i; k++) zoom_shape[i] += zoom_shape[i-k];
+    for (int k = 0; k < ZOOM_GAINS; k++) {
+        double a = TWO_PI/2.0*k/NMAX, g = k ? sin(a)/sin(ZOOM*a) : 1.0/ZOOM;
+        zoom_undo[k] = (float)pow(g, 2*ZOOM_ORDER);
+    }
+}
+/* the power of x between two bins, both included. y: ZOOM_NFFT complex values, silent after the signal; z: as many, scratch */
+static float band_power(const float *x, float *y, float *z, int from, int to) {
+    const int middle = (from + to)/2; float taps[2*ZOOM_ORDER*ZOOM_ROW] = {0}; double sum = 0.0;
+    pthread_once(&zoom_once, zoom_init);
+    for (int k = 0; k < ZOOM_ORDER; k++) for (int i = 0; i < ZOOM; i++) {   /* the latest sample has the first tap */
+        const int n = k*ZOOM + ZOOM-1 - i; const double a = TWO_PI*((long)middle*n % NMAX)/NMAX;
+        taps[k*ZOOM_ROW + i] = (float)(zoom_shape[n]*cos(a)); taps[(ZOOM_ORDER + k)*ZOOM_ROW + i] = (float)(zoom_shape[n]*sin(a));
+    }
+    ft8_kern->zoom(x, taps, y, ZOOM_BLK);
+    ft8_fft(FFT_ZOOM, y, z);
+    for (int i = from; i <= to; i++) {
+        const float *a = z + 2*(i % ZOOM_NFFT);
+        sum += (double)((a[0]*a[0] + a[1]*a[1])*zoom_undo[abs(i - middle)]);
+    }
+    return (float)sum;
+}
+
 /* Time refinement: subtract at -90, 0 and +90 samples and compare the power left.
  *
  * With refine_fix that is the power of the whole frame in the signal's band, as in
- * WSJT-X. By default it is what the original express8 measured: a 90,000-point FFT
+ * WSJT-X, but see band_power. By default it is what the original express8 measured: a 90,000-point FFT
  * with the bin spacing of a 180,000-point one, which covers the first 7.5 s at
  * twice the signal's frequency, and raw samples for bins past the end of the FFT.
  * The reference decodes depend on that (see OPTIMIZATIONS.md). */
@@ -73,7 +107,7 @@ typedef struct { const sub_t *J; float f0; int start[TRIALS]; float power[TRIALS
 static void trial_task(void *arg, int t) {
     trial_t *R = arg; sub_t J = *R->J;
     enum { NB = NSPS/SUBD };
-    const int M2 = J.S->refine_fix ? TRIAL_NFFT_FIX : TRIAL_NFFT;   /* half the length of the real FFT */
+    const int M2 = J.S->refine_fix ? ZOOM_NFFT : TRIAL_NFFT;
     char *mem = (char *)J.S->trial[t];
     float *x = (float *)mem, *z = x + TRIAL_LEN + TRIAL_PAD_IN;
     J.ar = z + 2*M2 + TRIAL_PAD_FFT; J.ai = J.ar + SUBBLK + LANES; J.sums = (subsum_t *)(J.ai + SUBBLK + LANES);
@@ -85,10 +119,11 @@ static void trial_task(void *arg, int t) {
         ft8_kern->sub_apply(in, x + s*NSPS, J.S->cr + s*NSPS, J.S->ci + s*NSPS, J.ar + s*NB, J.ai + s*NB);
         if (in == tmp) for (int i = 0; i < NSPS; i++) if (j + i < 0 || j + i >= NMAX) x[s*NSPS+i] = 0.0f;
     }
-    ft8_fft(J.S->refine_fix ? FFT_TRIAL_FIX : FFT_TRIAL, x, z);
     const float df = (float)FT8_FS/NMAX;
     int ia = (int)((R->f0 - BAND_BELOW*FT8_BAUD)/df), ib = (int)((R->f0 + BAND_ABOVE*FT8_BAUD)/df);
     double sum = 0.0;
+    if (J.S->refine_fix) { R->power[t] = band_power(x, x + NWAVE, z, ia, ib); return; }
+    ft8_fft(FFT_TRIAL, x, z);
     for (int i = ia; i <= ib; i++) {
         double re, im;
         if (i > M2) { re = x[2*i]; im = x[2*i+1]; }
@@ -123,7 +158,7 @@ void subtractft8(ft8_state *S, const int *itone, float f0, float dt, int refine,
         for (int i = 0; i < TRIALS; i++) {
             if (S->trial[i] && S->trial_fix != S->refine_fix) { ft8_free(S->trial[i]); S->trial[i] = NULL; }
             if (S->trial[i]) continue;
-            S->trial[i] = ft8_alloc(sizeof(float)*(TRIAL_LEN + TRIAL_PAD_IN + 2*(S->refine_fix ? TRIAL_NFFT_FIX : TRIAL_NFFT) + TRIAL_PAD_FFT + 2*(SUBBLK + LANES)) + sizeof(subsum_t)*NSYMBOLS);
+            S->trial[i] = ft8_alloc(sizeof(float)*(TRIAL_LEN + TRIAL_PAD_IN + 2*(S->refine_fix ? ZOOM_NFFT : TRIAL_NFFT) + TRIAL_PAD_FFT + 2*(SUBBLK + LANES)) + sizeof(subsum_t)*NSYMBOLS);
             memset((float *)S->trial[i] + NWAVE, 0, sizeof(float)*(TRIAL_LEN - NWAVE));   /* silence after the signal */
         }
         S->trial_fix = S->refine_fix;
