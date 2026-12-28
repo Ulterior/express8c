@@ -17,19 +17,20 @@ way, and finds stations almost on top of a stronger one. A `*` marks what only i
 becomes known within the slot. [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr) takes bands such as `20m`, and leaves a receiver that brings no messages.
 1.4.4 shows even fewer false messages, now also [contest messages, free texts and long callsigns](OPTIMIZATIONS.md#more-kinds-of-false-messages),
 and at depth 3 `--extra-deep` no longer misses the few messages that only depth 3 found. For that it takes 12% longer.
+1.4.5 corrects an error of 1.4.4, which could drop callsigns such as `EK/RX3DPK` or `HC1MD/2`.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 |
-|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 |
+|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.

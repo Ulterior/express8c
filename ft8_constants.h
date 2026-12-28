@@ -436,7 +436,7 @@
 #define SUFFIX2_BIT      57     /*   at the second,                            */
 #define ROGER_BIT        58     /*   R before what follows,                    */
 #define GRID4_BIT        59     /*   and the locator or report                 */
-#define CALL58_LONG 6278211847988224LL /* 38^10: with this number or more a callsign has 11 characters */
+#define CALL58_LONG 6278211847988224LL /* 38^10: with this number or more a callsign does not start with a blank */
 #define I3_N3             0
 #define I3_STANDARD       1     /* with /R                                     */
 #define I3_STANDARD_P     2     /* with /P                                     */

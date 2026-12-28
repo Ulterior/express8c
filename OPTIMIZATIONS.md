@@ -50,13 +50,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 |
-|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 |
+|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -125,6 +125,8 @@ longest in the slots below was `OE100OEVSV`, with 10.
 - In 330 synthetic recordings with 3,079 signals of these kinds and of similar ones it loses 13 of the 2,317 that were found: 10 of 868
   contest messages, 2 of 575 free texts, and one callsign of 11 characters.
 - Callsigns with up to 10 characters and the messages of DXpeditions stay as they were, because real ones are common.
+- Some programs put the blanks behind a short callsign instead of before it. Version 1.4.4 took such callsigns for long ones, and lost 3 of 8,197
+  messages in 566 other slots: `CQ EK/RX3DPK` twice and `CQ HC1MD/2`. Since 1.4.5 a callsign counts as long only without a blank at either end.
 
 ### Tried and left out in version 1.4
 

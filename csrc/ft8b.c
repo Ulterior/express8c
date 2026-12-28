@@ -193,7 +193,10 @@ static int64_t number(const signed char *cw, int from, int bits) {
 static int rare_kind(const signed char *cw, int i3, int n3) {
     if (i3 == I3_N3) return n3 == N3_FIELD_DAY || n3 == N3_FIELD_DAY_2 || n3 == N3_WSPR;
     if (i3 == I3_RTTY || i3 == I3_EU_VHF) return 1;
-    if (i3 == I3_NONSTANDARD) return number(cw, HASH12_BITS, CALL58_BITS) >= CALL58_LONG;       /* it follows a hash */
+    if (i3 == I3_NONSTANDARD) {                         /* the callsign follows a hash; blanks can be on either side of it */
+        const int64_t call = number(cw, HASH12_BITS, CALL58_BITS);
+        return call >= CALL58_LONG && call % HASH_BASE;
+    }
     if (i3 == I3_STANDARD ? cw[SUFFIX1_BIT] || cw[SUFFIX2_BIT] : cw[SUFFIX1_BIT] && cw[SUFFIX2_BIT]) return 1;
     return cw[ROGER_BIT] && number(cw, GRID4_BIT, GRID4_BITS) <= MAXGRID4;
 }
