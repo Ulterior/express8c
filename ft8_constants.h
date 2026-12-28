@@ -14,6 +14,8 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
+#define EXPRESS8C_VERSION "1.4.5"
+
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
 /* a constant as a string */
@@ -937,6 +939,7 @@
 #define KIWI_OPT_CENTRE    "--cf"
 #define KIWI_OPT_WIDTH     "--bw"
 #define KIWI_OPT_SAVE      "--save"
+#define KIWI_OPT_OUTPUT    "--output"
 #define KIWI_OPT_HELP      "--help"
 /* the usual FT8 frequencies of the bands a KiwiSDR receives, in kHz */
 #define KIWI_BANDS { {"160m", 1840}, {"80m", 3573}, {"60m", 5357}, {"40m", 7074}, {"30m", 10136}, \
@@ -957,6 +960,24 @@
 #define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  "      /* as in WSJT-X; %-1s: EXTRA_DEEP_MARK or empty; then the message: */
 #define KIWI_MESSAGE       "%s\n"
 #define KIWI_MESSAGE_COUNTRY "%-22s  %s\n"                          /* with --cty.dat, if the country is known */
+#if defined _WIN32
+#define PLATFORM "Windows"
+#elif defined __aarch64__
+#define PLATFORM "Linux arm64"
+#else
+#define PLATFORM "Linux"
+#endif
+/* the file of --output: every line starts with the time and one of these kinds */
+#define KIWI_LOG_TIME      "%Y-%m-%d %H:%M:%S"
+#define KIWI_LOG_START     "%s  %-5s  "
+#define KIWI_LOG_BEGIN     "start"      /* version and settings                  */
+#define KIWI_LOG_NOTE      "note"       /* what stderr tells: connections, errors */
+#define KIWI_LOG_SLOT      "slot"       /* a decoded slot; the time is its start, also for the next two */
+#define KIWI_LOG_MESSAGE   "msg"
+#define KIWI_LOG_SKIP      "skip"       /* a slot that was not decoded           */
+#define KIWI_LOG_COLUMNS   "msg: SNR in dB (" EXTRA_DEEP_MARK " only extra deep found it), time offset in s, Hz, sync, quality, message | country"
+#define KIWI_LOG_SLOT_ROW  "receiver=%s level=%.0f received=%.2f delay=%.2f rms=%.0f peak=%d messages=%zu decode_s=%.2f ready_s=%.1f"
+#define KIWI_LOG_ROW       "%4d%-1s %5.1f %6.1f %5.1f %5.2f  %s%s%s"
 #define KIWI_JSON_TIME     "{\"time\": \"%Y-%m-%dT%H:%M:%SZ\", \"receiver\": "
 #define KIWI_JSON_ROW      ", \"level_dbm\": %.0f, \"received\": %.2f, \"dial_khz\": %.3f, \"rf_khz\": %.3f, "
 
@@ -967,6 +988,8 @@
 #define KIWI_JSON_TIME_LEN   64     /* KIWI_JSON_TIME filled in                */
 #define KIWI_LABEL_LEN      280     /* host:port                               */
 #define KIWI_REASON_LEN     900
+#define KIWI_TELL_LEN      1400
+#define KIWI_LOG_TIME_LEN    32
 #define KIWI_COMMAND_LEN    320
 #define KIWI_MSG_LEN       2048
 #define KIWI_CHUNK         2048     /* samples handled at a time               */

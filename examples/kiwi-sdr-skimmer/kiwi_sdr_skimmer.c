@@ -4,7 +4,8 @@
  *   kiwi-sdr-skimmer <band or frequency in kHz> [address] [options]
  *
  * The main thread looks after the network. A second thread decodes, and keeps one decode context for all slots,
- * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr. */
+ * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr, and all of it with
+ * more details to the file of --output. */
 #ifdef _WIN32               /* first, because it uses some names of ft8_constants.h itself */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -28,6 +29,7 @@
 #include "../../program_path.h"
 #include "../../wav.h"
 #include "kiwi.h"
+#include "skimmer_log.h"
 
 typedef struct { kiwi_slot info; int16_t samples[NMAX]; } job;
 static struct {
@@ -55,7 +57,7 @@ static void save(const job *j, const struct tm *utc) {
     bool ok = f && write_wav_header(f, 1, FT8_FS, NMAX) == 0;
     for (int i = 0; ok && i < NMAX; i++) ok = putc(j->samples[i] & 0xff, f) != EOF && putc(j->samples[i] >> 8 & 0xff, f) != EOF;
     if (f && fclose(f) != 0) ok = false;
-    if (!ok) fprintf(stderr, "cannot write %s\n", path);
+    if (!ok) tell("cannot write %s", path);
 }
 
 static void tell_delay(const char from[KIWI_LABEL_LEN], double late_s) {
@@ -84,7 +86,7 @@ static void find_delay(const kiwi_slot *slot, const decodeArray *found) {
     }
     const double median = 0.5*(sorted[have/2] + sorted[(have-1)/2]);
     if (fabs(median - slot->delay_s) < KIWI_DELAY_STEP) return;
-    if (fabs(median - slot->delay_s) > KIWI_SLIP_S) fprintf(stderr, "the audio arrives %.1f s %s, corrected from now on\n", fabs(median), median > 0 ? "late" : "early");
+    if (fabs(median - slot->delay_s) > KIWI_SLIP_S) tell("the audio arrives %.1f s %s, corrected from now on", fabs(median), median > 0 ? "late" : "early");
     tell_delay(from, median);
 }
 
@@ -110,6 +112,24 @@ static void print_json(const kiwi_slot *slot, const struct tm *utc, const decode
     puts("}");
 }
 
+/* The slot and its messages, for the file of --output */
+static void log_slot(const job *j, const decodeArray *out, double took) {
+    const time_t start = (time_t)j->info.utc;
+    double sum = 0; int peak = 0;
+    for (int i = 0; i < NMAX; i++) { const int v = abs(j->samples[i]); sum += (double)v*v; if (v > peak) peak = v; }
+    struct timespec now; clock_gettime(CLOCK_REALTIME, &now);
+    const double ready = (double)(now.tv_sec - start) + NS_TO_S*(double)now.tv_nsec - SLOT_SECONDS;
+    log_line(start, KIWI_LOG_SLOT, KIWI_LOG_SLOT_ROW, j->info.receiver, j->info.level_dbm, j->info.coverage, j->info.delay_s,
+             sqrt(sum/(j->info.coverage*NMAX)), peak, out->cnt, took, ready);
+    for (size_t i = 0; i < out->cnt; i++) {
+        const decodeResult *r = &out->results[i];
+        const char *country = D.countries ? sender_country(D.countries, r->decoded) : "";
+        log_line(start, KIWI_LOG_MESSAGE, KIWI_LOG_ROW, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq, r->sync, r->qual,
+                 r->decoded, country[0] ? " | " : "", country);
+    }
+    log_flush();
+}
+
 static void decode(job *j) {
     static decodeResult found[MAXDECODES];
     decodeArray out = {0, MAXDECODES, found};
@@ -120,10 +140,10 @@ static void decode(job *j) {
     p.nfa = BAND_LOW; p.nfb = BAND_HIGH;
 
     const time_t start = (time_t)j->info.utc;
-    const struct tm utc = *gmtime(&start);          /* only this thread uses it */
+    const struct tm utc = utc_time(start);
     if (D.save_dir) save(j, &utc);
     const double t0 = seconds();
-    if (decode_ft8(&p, &out) != 0) { fprintf(stderr, "decoding failed\n"); return; }
+    if (decode_ft8(&p, &out) != 0) { tell("decoding failed"); return; }
     const double took = seconds() - t0;
     fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm", utc.tm_hour, utc.tm_min, utc.tm_sec, j->info.receiver, j->info.level_dbm);
     if (j->info.coverage < 0.995) fprintf(stderr, "  (%.0f%% of the slot received)", 100*j->info.coverage);
@@ -138,6 +158,7 @@ static void decode(job *j) {
     }
     fflush(stdout);
     fprintf(stderr, "%zu message%s, decoded in %.2f s\n", out.cnt, out.cnt == 1 ? "" : "s", took);
+    log_slot(j, &out, took);
     find_delay(&j->info, &out);
     find_quiet(&j->info, out.cnt);
 }
@@ -165,8 +186,10 @@ static void *decoder(void *arg) {
 
 static void on_slot(const int16_t samples[NMAX], const kiwi_slot *slot) {
     pthread_mutex_lock(&D.lock);
-    if (D.count == KIWI_QUEUE) fprintf(stderr, "decoding takes too long, a slot is left out; try a lower " KIWI_OPT_DEPTH "\n");
-    else {
+    if (D.count == KIWI_QUEUE) {
+        tell("decoding takes too long, a slot is left out; try a lower " KIWI_OPT_DEPTH);
+        log_line((time_t)slot->utc, KIWI_LOG_SKIP, "receiver=%s received=%.2f, no time to decode it", slot->receiver, slot->coverage);
+    } else {
         job *j = &D.wait[(D.first + D.count++) % KIWI_QUEUE];
         j->info = *slot;
         memcpy(j->samples, samples, sizeof j->samples);
@@ -189,17 +212,18 @@ static void *keyboard(void *arg) {
     return NULL;
 }
 
-/* the list is next to the program, or in its folder in the sources */
+/* The list is next to the program, or in its folder in the sources. Number of receivers, or -1. */
 static int load_list(const char *argv_list) {
+    int n;
     if (argv_list) {
-        int n = kiwi_load_list(argv_list);
+        n = kiwi_load_list(argv_list);
         if (n < 0) fprintf(stderr, "cannot read %s\n", argv_list);
         return n;
     }
     static const char *const place[] = {KIWI_LIST_FILE, KIWI_LIST_SOURCE};
     for (size_t i = 0; i < sizeof place/sizeof *place; i++) {
         char path[PATH_LEN];
-        if (path_beside_program(place[i], path) && kiwi_load_list(path) >= 0) return 0;
+        if (path_beside_program(place[i], path) && (n = kiwi_load_list(path)) >= 0) return n;
     }
     return 0;                          /* fine with an address; kiwi_start tells if there is none */
 }
@@ -232,14 +256,15 @@ static int usage(FILE *f, const char *prog, int status) {
         "  " KIWI_OPT_USER " NAME      name in the receiver's list of users (" KIWI_USER_DEFAULT ")\n"
         "  " KIWI_OPT_PASSWORD " PW    password for the given address\n"
         "  " KIWI_OPT_CENTRE " HZ, " KIWI_OPT_WIDTH " HZ  centre and width of the passband (%d, %d)\n"
-        "  " KIWI_OPT_SAVE " FOLDER    also save every slot as a WAV file\n",
+        "  " KIWI_OPT_SAVE " FOLDER    also save every slot as a WAV file\n"
+        "  " KIWI_OPT_OUTPUT " FILE    also write everything to this file: messages with details, receivers, errors\n",
         KIWI_DEPTH_DEFAULT, KIWI_CENTRE_DEFAULT, KIWI_WIDTH_DEFAULT);
     return status;
 }
 
 int main(int argc, char **argv) {
     kiwi_config cfg = {.centre_hz = KIWI_CENTRE_DEFAULT, .width_hz = KIWI_WIDTH_DEFAULT, .user = KIWI_USER_DEFAULT};
-    const char *list = NULL, *ctyfile = NULL; bool wantcty = false;
+    const char *list = NULL, *ctyfile = NULL, *output = NULL; bool wantcty = false;
     if (argc == 1) return usage(stdout, argv[0], EXIT_USAGE);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i+1] : NULL;
@@ -257,6 +282,7 @@ int main(int argc, char **argv) {
         else if (v && !strcmp(a, KIWI_OPT_CENTRE))   { cfg.centre_hz = atoi(v); i++; }
         else if (v && !strcmp(a, KIWI_OPT_WIDTH))    { cfg.width_hz = atoi(v); i++; }
         else if (v && !strcmp(a, KIWI_OPT_SAVE))     { D.save_dir = v; i++; }
+        else if (v && !strcmp(a, KIWI_OPT_OUTPUT))   { output = v; i++; }
         else if (numeric && cfg.freq_khz == 0 && !cfg.address[0]) cfg.freq_khz = number;
         else if (!numeric && cfg.freq_khz != 0 && a[0] && a[0] != '-' && !cfg.address[0]) snprintf(cfg.address, sizeof cfg.address, "%s", a);
         else if (cfg.freq_khz == 0 && a[0] != '-') { fprintf(stderr, "the band or frequency has to come first, not \"%s\"\n\n", a); return usage(stderr, argv[0], EXIT_USAGE); }
@@ -265,7 +291,9 @@ int main(int argc, char **argv) {
     if (cfg.freq_khz == 0) { fprintf(stderr, "the band or frequency is missing\n\n"); return usage(stderr, argv[0], EXIT_USAGE); }
     if (D.depth < DEPTH_FAST || D.depth > DEPTH_DEEP) { fprintf(stderr, "the depth is 1, 2 or 3\n"); return EXIT_USAGE; }
     if (D.extra_deep && D.depth == DEPTH_FAST) { fprintf(stderr, OPT_EXTRA_DEEP " needs depth 2 or 3\n"); return EXIT_USAGE; }
-    if (load_list(list) < 0) return EXIT_BAD_INPUT;
+    if (output && log_open(output) != 0) { fprintf(stderr, "cannot write %s\n", output); return EXIT_BAD_INPUT; }
+    const int receivers = load_list(list);
+    if (receivers < 0) return EXIT_BAD_INPUT;
     D.freq_khz = cfg.freq_khz;
     if (wantcty && !(D.countries = cty_load(ctyfile))) { fprintf(stderr, "cannot read %s\n", ctyfile ? ctyfile : CTY_FILE); return EXIT_BAD_INPUT; }
 
@@ -274,6 +302,10 @@ int main(int argc, char **argv) {
 #ifdef SIGTTIN
     signal(SIGTTIN, SIG_IGN);          /* go on without a keyboard in the background */
 #endif
+    log_line(0, KIWI_LOG_BEGIN, "kiwi-sdr-skimmer " EXPRESS8C_VERSION " for " PLATFORM ", %.3f kHz, passband %d to %d Hz, depth %d%s, %d threads, %s%s, %s (%d receivers)%s%s",
+             D.freq_khz, cfg.centre_hz - cfg.width_hz/2, cfg.centre_hz + cfg.width_hz/2, D.depth, D.extra_deep ? " " OPT_EXTRA_DEEP : "", ft8_threads(),
+             cfg.address[0] ? "address " : "no address", cfg.address, list ? list : KIWI_LIST_FILE, receivers, D.save_dir ? ", slots saved in " : "", D.save_dir ? D.save_dir : "");
+    log_line(0, KIWI_LOG_BEGIN, "%s", KIWI_LOG_COLUMNS);
     fprintf(stderr, "Enter: another receiver, Ctrl+C: stop\n");
     if (kiwi_start(&cfg, on_slot) != 0) { kiwi_stop(); return EXIT_USAGE; }
 
@@ -289,13 +321,15 @@ int main(int argc, char **argv) {
         memcpy(quiet, D.quiet, sizeof quiet); D.quiet[0] = 0;
         pthread_mutex_unlock(&D.lock);
         if (late) kiwi_set_delay(from, late_s);
-        if (next) kiwi_next();
+        if (next) { log_line(0, KIWI_LOG_NOTE, "Enter was pressed"); kiwi_next(); }
         else if (quiet[0]) kiwi_leave(quiet, KIWI_QUIET_SLOTS);
     }
 
     kiwi_stop();
     pthread_mutex_lock(&D.lock); D.stop = true; pthread_cond_signal(&D.changed); pthread_mutex_unlock(&D.lock);
     pthread_join(thread, NULL);
+    log_line(0, KIWI_LOG_NOTE, interrupted ? "stopped" : "no receiver left, stopped");
+    log_close();
     cty_free(D.countries);
     ft8_pool_stop();
     return status;

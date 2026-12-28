@@ -3,7 +3,7 @@
 # build_windows.sh, which set CC, CF, LIBS and OBJ and then source this file.
 
 DECODER="decode_main decode_ft8 json_line cty program_path spectrogram"
-KIWI="websocket kiwi kiwi_sdr_skimmer"
+KIWI="websocket skimmer_log kiwi kiwi_sdr_skimmer"
 KIWI_DIR=examples/kiwi-sdr-skimmer
 ENCODER="encode_main encode_ft8 gen_ft8_wrapper options wav_write decode_ft8"
 

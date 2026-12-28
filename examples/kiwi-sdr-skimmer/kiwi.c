@@ -32,6 +32,7 @@
 #include <string.h>
 #include <time.h>
 #include "kiwi.h"
+#include "skimmer_log.h"
 #include "websocket.h"
 
 typedef struct { char host[KIWI_HOST_LEN]; int port, no_port, tls; } receiver;
@@ -62,10 +63,6 @@ static int64_t now_ms(void) {
 static double utc_now(void) {
     struct timespec t; clock_gettime(CLOCK_REALTIME, &t);
     return (double)t.tv_sec + NS_TO_S*(double)t.tv_nsec;
-}
-static void say(const char *fmt, ...) {
-    va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
-    fputc('\n', stderr);
 }
 static const char *label(const receiver *r) {
     static char s[KIWI_LABEL_LEN];
@@ -105,9 +102,12 @@ static void close_slot(void) {
     kiwi_slot s = {.utc = K.slot_no*SLOT_SECONDS, .coverage = (double)K.placed/NMAX,
                    .level_dbm = K.level_n ? K.level_sum/(double)K.level_n : 0, .delay_s = K.delay};
     K.slot_no = -1;
-    if (s.coverage < KIWI_COVER_MIN) return;
     if (s.coverage > 1) s.coverage = 1;
     snprintf(s.receiver, sizeof s.receiver, "%s", label(&K.now));
+    if (s.coverage < KIWI_COVER_MIN) {
+        log_line((time_t)s.utc, KIWI_LOG_SKIP, "receiver=%s received=%.2f, too little", s.receiver, s.coverage);
+        return;
+    }
     K.fn(K.slot, &s);
 }
 
@@ -118,7 +118,7 @@ static void add_samples(const int16_t *x, int n, double level) {
     if (late < 0) { K.anchor += late; late = 0; }
     if (late < K.least_late) K.least_late = late;
     if (now_ms() - K.window_at >= KIWI_WINDOW_MS) {
-        if (K.least_late > KIWI_GAP_S) say("%s: %.1f s of audio are missing", label(&K.now), K.least_late);
+        if (K.least_late > KIWI_GAP_S) tell("%s: %.1f s of audio are missing", label(&K.now), K.least_late);
         if (K.least_late > KIWI_DRIFT_S) K.anchor += K.least_late;
         K.least_late = HUGE_VAL; K.window_at = now_ms();
     }
@@ -197,7 +197,7 @@ static void failed(int64_t ms, const char *fmt, ...) {
     /* an address without a port can mean the KiwiSDR's own port as well */
     if (ms == 0 && !K.ws.unknown_host && K.state == CONNECTING && K.now.no_port && !K.other_port_tried && K.now.port != KIWI_PORT) {
         K.other_port_tried = 1; K.now.port = KIWI_PORT;
-        say("error: %s: %s", from, why);
+        tell("error: %s: %s", from, why);
         retry_after(KIWI_MOVE_ON_MS);
         return;
     }
@@ -205,18 +205,18 @@ static void failed(int64_t ms, const char *fmt, ...) {
     if (K.nlist) {
         close_slot();
         int64_t wait = KIWI_MOVE_ON_MS;
-        say("error: %s: %s", from, why);
+        tell("error: %s: %s", from, why);
         if (pick_next() != 0) {
-            if (!K.any_audio) { wait = KIWI_PASS_MS; say("none of the %d receivers gave audio, starting again in %d s", K.tried, KIWI_PASS_MS/MS_PER_S); }
+            if (!K.any_audio) { wait = KIWI_PASS_MS; tell("none of the %d receivers gave audio, starting again in %d s", K.tried, KIWI_PASS_MS/MS_PER_S); }
             first_of_list();
         }
         retry_after(wait);
     } else if (ms < 0) {
-        say("error: %s: %s", from, why);
+        tell("error: %s: %s", from, why);
         K.state = STOPPED;
     } else {
         if (ms == 0) { ms = K.backoff; K.backoff = K.backoff*2 > KIWI_BACKOFF_MAX_MS ? KIWI_BACKOFF_MAX_MS : K.backoff*2; }
-        say("error: %s: %s; trying again in %d s", from, why, (int)(ms/MS_PER_S));
+        tell("error: %s: %s; trying again in %d s", from, why, (int)(ms/MS_PER_S));
         use(&K.given);
         retry_after(ms);
     }
@@ -232,7 +232,7 @@ static void redirected(const char *to) {
         char from[KIWI_LABEL_LEN]; snprintf(from, sizeof from, "%s", label(&K.now));
         close_slot();
         use(&r);
-        say("%s sends us to %s", from, label(&K.now));
+        tell("%s sends us to %s", from, label(&K.now));
         retry_after(KIWI_REDIRECT_MS);
     }
 }
@@ -244,7 +244,7 @@ static void connect_now(void) {
     K.state = CONNECTING;
     K.connect_at = K.audio_at = K.keepalive_at = now_ms();
     snprintf(path, sizeof path, "/%lld/SND", (long long)time(NULL));        /* only has to be new each time */
-    say("connecting to %s%s", label(&K.now), K.picked ? ", chosen at random" : "");
+    tell("connecting to %s%s", label(&K.now), K.picked ? ", chosen at random" : "");
     K.picked = 0;
     ws_connect(&K.ws, K.now.host, K.now.port, path);                       /* kiwi_step sees if it failed */
     K.connect_at = now_ms();
@@ -348,7 +348,7 @@ static void on_audio(const uint8_t *b, size_t len) {
     const double level = KIWI_METER_SCALE*(b[KIWI_SND_METER] << 8 | b[KIWI_SND_METER+1]) + KIWI_METER_ZERO;
     if (K.state != STREAMING) {
         K.state = STREAMING; K.backoff = KIWI_BACKOFF_MIN_MS; K.redirects = 0; K.any_audio = 1;
-        say("receiving %s, %.3f kHz USB, %.0f dBm%s", label(&K.now), K.cfg.freq_khz, level, flags & KIWI_FLAG_ADPCM ? ", compressed" : "");
+        tell("receiving %s, %.3f kHz USB, %.0f dBm%s", label(&K.now), K.cfg.freq_khz, level, flags & KIWI_FLAG_ADPCM ? ", compressed" : "");
     }
     K.audio_at = now_ms();
     int16_t x[KIWI_CHUNK]; int n = 0;
@@ -395,7 +395,7 @@ int kiwi_load_list(const char *path) {
         if (parse_address(s, &K.list[K.nlist]) != 0 || K.list[K.nlist].tls) skipped++; else K.nlist++;
     }
     fclose(f);
-    if (skipped) say("%s: %d line%s skipped, not an address or https", path, skipped, skipped == 1 ? "" : "s");
+    if (skipped) tell("%s: %d line%s skipped, not an address or https", path, skipped, skipped == 1 ? "" : "s");
     K.order = malloc((size_t)(K.nlist + 1)*sizeof *K.order);
     if (!K.order) { K.nlist = 0; return -1; }
     for (int i = 0; i < K.nlist; i++) K.order[i] = i;
@@ -405,18 +405,18 @@ int kiwi_load_list(const char *path) {
 int kiwi_start(const kiwi_config *cfg, kiwi_slot_fn fn) {
     K.cfg = *cfg; K.fn = fn; K.slot_no = K.closed_no = -1; K.backoff = KIWI_BACKOFF_MIN_MS;
     K.has_given = cfg->address[0] != '\0';
-    if (K.has_given && parse_address(cfg->address, &K.given) != 0) { say("\"%s\" is not an address", cfg->address); return -1; }
-    if (K.has_given && K.given.tls) { say("receivers with https are not supported"); return -1; }
+    if (K.has_given && parse_address(cfg->address, &K.given) != 0) { tell("\"%s\" is not an address", cfg->address); return -1; }
+    if (K.has_given && K.given.tls) { tell("receivers with https are not supported"); return -1; }
     if (!(K.cfg.freq_khz >= KIWI_FREQ_MIN && K.cfg.freq_khz <= KIWI_FREQ_MAX)) {
-        say("the frequency is in kHz, %.0f to %.0f, for example %.0f", KIWI_FREQ_MIN, KIWI_FREQ_MAX, KIWI_FREQ_EXAMPLE);
+        tell("the frequency is in kHz, %.0f to %.0f, for example %.0f", KIWI_FREQ_MIN, KIWI_FREQ_MAX, KIWI_FREQ_EXAMPLE);
         return -1;
     }
     const int low = cfg->centre_hz - cfg->width_hz/2, high = cfg->centre_hz + cfg->width_hz/2;
     if (cfg->width_hz < KIWI_WIDTH_MIN || low < 0 || high > KIWI_PASSBAND_MAX) {
-        say("the passband must be at least %d Hz wide and within 0 to %d Hz", KIWI_WIDTH_MIN, KIWI_PASSBAND_MAX);
+        tell("the passband must be at least %d Hz wide and within 0 to %d Hz", KIWI_WIDTH_MIN, KIWI_PASSBAND_MAX);
         return -1;
     }
-    if (!K.has_given && !K.nlist) { say("no address, and no list of receivers (" KIWI_LIST_FILE ")"); return -1; }
+    if (!K.has_given && !K.nlist) { tell("no address, and no list of receivers (" KIWI_LIST_FILE ")"); return -1; }
     srand((unsigned)time(NULL) ^ (unsigned)now_ms());
     if (K.nlist) first_of_list(); else use(&K.given);
     connect_now();
@@ -449,7 +449,7 @@ int kiwi_step(void) {
 }
 
 void kiwi_next(void) {
-    if (!K.nlist) { say("there is no list of receivers to choose from"); return; }
+    if (!K.nlist) { tell("there is no list of receivers to choose from"); return; }
     ws_close(&K.ws);
     close_slot();
     K.redirects = 0;
@@ -463,7 +463,7 @@ void kiwi_next(void) {
 
 void kiwi_leave(const char *receiver, int slots) {
     if (!K.nlist || strcmp(receiver, label(&K.now))) return;
-    say("%s: no message in %d slots, going on to another receiver", receiver, slots);
+    tell("%s: no message in %d slots, going on to another receiver", receiver, slots);
     kiwi_next();
 }
 

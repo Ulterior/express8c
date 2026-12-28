@@ -17,7 +17,8 @@ way, and finds stations almost on top of a stronger one. A `*` marks what only i
 becomes known within the slot. [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr) takes bands such as `20m`, and leaves a receiver that brings no messages.
 1.4.4 shows even fewer false messages, now also [contest messages, free texts and long callsigns](OPTIMIZATIONS.md#more-kinds-of-false-messages),
 and at depth 3 `--extra-deep` no longer misses the few messages that only depth 3 found. For that it takes 12% longer.
-1.4.5 corrects an error of 1.4.4, which could drop callsigns such as `EK/RX3DPK` or `HC1MD/2`.
+1.4.5 corrects an error of 1.4.4, which could drop callsigns such as `EK/RX3DPK` or `HC1MD/2`, and `kiwi-sdr-skimmer` can write a
+[detailed log](#live-from-a-kiwisdr) with `--output`.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
@@ -598,9 +599,10 @@ kiwi-sdr-skimmer <band or frequency in kHz> [address] [options]
 | `./kiwi-sdr-skimmer 20m` | decodes 20 m, on a random receiver from the list |
 | `./kiwi-sdr-skimmer 17m sa4bna.hopto.org:8073` | decodes 17 m, on this receiver |
 | `./kiwi-sdr-skimmer 14090` | decodes at another frequency, here 14090 kHz |
-| `./kiwi-sdr-skimmer 20m --depth 3 --extra-deep > log.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 20m --depth 3 --extra-deep > messages.txt` | finds more weak signals, and writes only the messages to a file |
+| `./kiwi-sdr-skimmer 20m --output log.txt` | shows the messages, and writes everything to a file |
 | `./kiwi-sdr-skimmer 20m --cty.dat` | shows the country of the caller after each message |
-| `./kiwi-sdr-skimmer 20m --json --cty.dat > log.json` | writes them as JSON, with the country of the caller |
+| `./kiwi-sdr-skimmer 20m --json --cty.dat > messages.json` | writes them as JSON, with the country of the caller |
 
 A band stands for its usual FT8 frequency:
 
@@ -665,13 +667,36 @@ one; an address you give is tried first. You can edit the list: one address per 
 | `--password PW` | none | Only sent to the address you give |
 | `--list FILE` | `kiwi_receivers.txt` | Another list; an empty file makes it stay with the address you give |
 | `--cf HZ`, `--bw HZ` | 1500, 2400 | Centre and width of the received audio band |
-| `--save FOLDER` | off | Also saves every slot as a WAV file |
+| `--save FOLDER` | off | Also saves every slot as a WAV file. The folder has to exist |
+| `--output FILE` | off | Also writes [everything](#the-log-file) to this file |
+
+### The log file
+
+`--output FILE` writes a log for looking at a run later; the screen stays the same. It has the settings, every connection and error,
+and every slot with its messages. A new run adds to the file. Each line starts with the time (UTC) and its kind:
+
+```
+2026-12-28 06:32:00  note   connecting to 127.0.0.1:18602, chosen at random
+2026-12-28 06:33:00  slot   receiver=127.0.0.1:18602 level=-80 received=1.00 delay=2.50 rms=1078 peak=9308 messages=8 decode_s=0.11 ready_s=2.7
+2026-12-28 06:33:00  msg      -5    1.9 1717.8  25.1  0.93  SB0M IK8HEQ R-16 | Italy
+```
+
+| Kind | Meaning |
+|---|---|
+| `start` | Version and settings, without the password |
+| `note` | What the program also tells on the screen, such as a change of the receiver |
+| `slot` | A slot: receiver, level in dBm, part that arrived, corrected delay in s, mean and highest sample value, number of messages, time for decoding, and how long after the end of the slot the messages were there |
+| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it, time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output), message, and with `--cty.dat` the country |
+| `skip` | A slot that was not decoded, and why |
+
+For `start` and `note` the time is that of the event, for the others the start of the slot. After each slot the file is written to the disk, so a
+power cut costs one slot at most.
 
 The computer's clock should be right to about a second. Windows and Raspberry Pi OS set it over the network. On the
 Raspberry Pi, `timedatectl` must show `System clock synchronized: yes`; on Windows, use "Sync now" in the time settings. Many receivers limit the time per day for each user.
 
-The source is small and uses no other libraries: `kiwi_sdr_skimmer.c` is the program, `kiwi.c` the receiver and
-`websocket.c` the connection.
+The source is small and uses no other libraries: `kiwi_sdr_skimmer.c` is the program, `kiwi.c` the receiver,
+`websocket.c` the connection and `skimmer_log.c` the log file.
 
 ## Use in another program
 
