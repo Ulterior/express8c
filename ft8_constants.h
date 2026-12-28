@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.4.9"
+#define EXPRESS8C_VERSION "1.5.0"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -236,6 +236,10 @@
 #define OSD_THETA        12     /*   ... and the most errors allowed in them   */
 #define OSD_TAU          14     /* parity bits hashed to find triples          */
 #define OSD_ROUNDING 1.0001f
+#define OSD_ALWAYS    -1e9f     /* no limit to what the soft bits have to promise */
+#define INFO_STEPS       16     /* table of the information in a soft bit: steps for a log-likelihood ratio of 1 ... */
+#define INFO_SIZE       256     /*   ... and all of them                       */
+#define DECODE_FAILED    -1     /* the error correction found no codeword     */
 #define CODE_WORDS        3     /* 64-bit words of a codeword                  */
 #define CODE_WORD_BITS   64
 #define CODE_WORD_SHIFT   6     /* bit i is in word i >> CODE_WORD_SHIFT ...   */
@@ -266,11 +270,17 @@
 #define TRK_SLOW_STAY  0.7f
 #define TRK_LOOSE_STAY 0.5f
 #define TRK_TAP_MIN    1e-4f    /* less likely steps are left out              */
+#define TRK_EVEN_MAX   1e-7     /* a step whose second wave around the circle is less than this counts as a mean and one wave */
 #define TRK_ROUNDS        2     /* rounds with what the error correction has learnt ... */
 #define TRK_FEEDBACK   0.8f     /*   ... and the share of it that is used      */
 #define TRK_FEEDBACK_MAX 8.0f
 #define TRK_KNOWN     20.0f     /* log-likelihood ratio of a bit that is known a priori */
 #define TRK_OSD_TRIES     2
+/* What the soft bits of the tracker have to promise, or OSD is left out: their information in bits, of which a message needs 91,
+ * less the least number of failed checks in BP. The least with which a message was found in 861 busy slots is given behind. */
+#define TRK_LEAST_FIRST -15.0f  /* in the first round: -8                      */
+#define TRK_LEAST_ROUNDS 5.0f   /* in the first round, for more rounds: 11     */
+#define TRK_LEAST_LAST   8.0f   /* in the last round: 15                       */
 #define TRIED_TRACKER     8     /* added to the depth for failed candidates that were tried with it */
 #define TRK_TRIES         3     /* second tries, as below: at depth 2 ...      */
 #define TRK_TRIES_DEEP   10     /*   ... and at depth 3                        */

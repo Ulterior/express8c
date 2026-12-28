@@ -36,15 +36,9 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
   recordings, 27 in 149 slots and 49 in 240 synthetic recordings.
 - **The tracker's soft bits before `osd` runs on those of single symbols:** the tracker's decode only 2% of the candidates that get there, so
   it would save next to nothing.
-- **Giving up early** (only in version 1.4.8). With `--extra-deep` at depth 3 `osd` runs about 6,200 times for each busy slot and finds a
-  message in 13 of these runs. So it was left out where the soft bits promised too little: their information in bits, summed over all 174, less
-  the fewest failed checks of `bp`. That made `--extra-deep` 8 to 11% faster in busy slots, together with the next idea, but lost 4 real
-  messages in 861 slots with about 35,000. The limits had been set with 81 recordings, which was too few. With limits set by those 861 slots
-  (tracker: -15 in the first round, 5 to go on after it, 8 in the last one; none for 1, 2 or 3 symbols) nothing was lost to them, and it was
-  still 8 to 9% faster. That is little, and nobody can say that nothing is ever lost, so it is not used.
-- **A shorter formula for the model of the tracker in which the phase says next to nothing** (only in version 1.4.8): a mean and one wave around
-  the circle in place of 15 turns. 5% faster with `--extra-deep`. The results differ only in the last digits, but that changes a few messages
-  at the limit: 2 lost and 1 gained in 861 slots.
+- **Giving up even earlier** than [now](#giving-up-early). The limits of 1.4.8 (0 for the tracker, 15 for single symbols, 45 for 2 or 3) had been set
+  with 81 recordings, which was too few: they lost 5 real messages in 1,139 slots. Any limit for the soft bits of 1, 2 or 3 symbols that saves
+  time loses messages, so they have none. No further rounds of the tracker after a poor first one, but one that still gets `osd`: 0.7%.
 - **Counting the failed checks in `bp` without a loop:** no measurable gain.
 - **Keeping the sums over the tones and the run of the first model** in the tracker for its next call: 0.7%.
 - **Sliding windows instead of lane permutations** in the tracker (`wander`): no faster, probably because the processor has to wait for values
@@ -144,13 +138,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -293,6 +287,48 @@ The messages in the 54 recordings are in the [table above](#results-of-version-1
   messages are lost for 277 to 393 gained; they are close to the limit.
 - In 1,200 recordings of noise the number of false decodes stayed the same: 3 at depth 3, none with `--extra-deep`.
 - What still depends on the shift are signals close to the limit, mostly next to much stronger ones.
+
+## Giving up early
+
+With `--extra-deep` at depth 3, the second stage of the error correction (`osd`) runs about 6,200 times for each busy slot, and finds a message in 13
+of these runs. Since version 1.5.0 the soft bits of the tracker are looked at first (`decode174_91.c`):
+
+- **What they promise** is their information, added up over all 174, less the fewest failed checks of the first stage. A bit that is certain
+  counts 1, one that may be anything 0. A message needs 91.
+- If that is below a limit, `osd` is left out, and after the first round the tracker gets no further ones.
+- The limits keep clear of the lowest value with which a message was found in 861 busy slots from KiwiSDR receivers, with 35,000 messages:
+
+| Soft bits of the tracker | Lowest with a message | Limit |
+|---|---|---|
+| First round, for `osd` | -8 | -15 |
+| First round, for further rounds | 11 | 5 |
+| Last round, for `osd` | 15 | 8 |
+
+- In 278 other slots with 15,900 messages, which had no part in setting the limits, they lost nothing. That does not prove that they never will.
+- Only the stages with the tracker have limits, so depth 1 to 3 without the option give the same output as before, byte for byte.
+- Version 1.4.8 had higher limits, also for the soft bits of 1, 2 and 3 symbols, and [lost messages](#what-did-not-work).
+
+**A shorter way for one model of the tracker** (`wander` in `csrc/track_impl.h`): in one of the 16 models the phase says next to nothing, so each
+phase may follow any other. That took 15 turns for each symbol, a fifth of the work. Now it is a mean and one wave around the circle. The results
+differ only in the last digits, but that can decide about a message at the limit, in either direction.
+
+| Depth 3, `--extra-deep`, 1,139 busy slots | 1.4.9 | 1.4.8 | 1.5.0 |
+|---|---|---|---|
+| Messages | 51,230 | 51,226 | 51,231 |
+| Lost, against 1.4.9 | | 7 | 2 |
+| New, against 1.4.9 | | 3 | 3 |
+
+| Time, 1 thread | 1.4.9 | 1.4.8 | 1.5.0 |
+|---|---|---|---|
+| 54 recordings, depth 2, `--extra-deep` | 128 ms | 112 ms | 112 ms |
+| 54 recordings, depth 3, `--extra-deep` | 235 ms | 197 ms | 203 ms |
+| 30 busy slots, depth 3, `--extra-deep`, whole program | 1454 ms | | 1332 ms |
+| 10 busy slots, the same without AVX2 | 3104 ms | | 2651 ms |
+
+Without AVX2 the gain is larger, 15 instead of 8%. That code works on 4 values at once, as on a Raspberry Pi. In the logs of a Raspberry Pi 5,
+slots with 50 to 69 messages took about 2.5 s with 1.4.7 and 2.0 s with 1.4.8.
+
+4,645 of 5,521 synthetic signals decoded with 1.4.9, and one less with 1.5.0. The number of false messages stayed the same.
 
 ## A shorter way to refine the time
 
