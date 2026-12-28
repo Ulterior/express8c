@@ -57,7 +57,7 @@ static void save(const job *j, const struct tm *utc) {
     bool ok = f && write_wav_header(f, 1, FT8_FS, NMAX) == 0;
     for (int i = 0; ok && i < NMAX; i++) ok = putc(j->samples[i] & 0xff, f) != EOF && putc(j->samples[i] >> 8 & 0xff, f) != EOF;
     if (f && fclose(f) != 0) ok = false;
-    if (!ok) tell("cannot write %s", path);
+    if (!ok) log_tell("cannot write %s", path);
 }
 
 static void tell_delay(const char from[KIWI_LABEL_LEN], double late_s) {
@@ -86,7 +86,7 @@ static void find_delay(const kiwi_slot *slot, const decodeArray *found) {
     }
     const double median = 0.5*(sorted[have/2] + sorted[(have-1)/2]);
     if (fabs(median - slot->delay_s) < KIWI_DELAY_STEP) return;
-    if (fabs(median - slot->delay_s) > KIWI_SLIP_S) tell("the audio arrives %.1f s %s, corrected from now on", fabs(median), median > 0 ? "late" : "early");
+    if (fabs(median - slot->delay_s) > KIWI_SLIP_S) log_tell("the audio arrives %.1f s %s, corrected from now on", fabs(median), median > 0 ? "late" : "early");
     tell_delay(from, median);
 }
 
@@ -143,7 +143,7 @@ static void decode(job *j) {
     const struct tm utc = utc_time(start);
     if (D.save_dir) save(j, &utc);
     const double t0 = seconds();
-    if (decode_ft8(&p, &out) != 0) { tell("decoding failed"); return; }
+    if (decode_ft8(&p, &out) != 0) { log_tell("decoding failed"); return; }
     const double took = seconds() - t0;
     fprintf(stderr, "---- %02d:%02d:%02d UTC  %s  %.0f dBm", utc.tm_hour, utc.tm_min, utc.tm_sec, j->info.receiver, j->info.level_dbm);
     if (j->info.coverage < 0.995) fprintf(stderr, "  (%.0f%% of the slot received)", 100*j->info.coverage);
@@ -187,7 +187,7 @@ static void *decoder(void *arg) {
 static void on_slot(const int16_t samples[NMAX], const kiwi_slot *slot) {
     pthread_mutex_lock(&D.lock);
     if (D.count == KIWI_QUEUE) {
-        tell("decoding takes too long, a slot is left out; try a lower " KIWI_OPT_DEPTH);
+        log_tell("decoding takes too long, a slot is left out; try a lower " KIWI_OPT_DEPTH);
         log_line((time_t)slot->utc, KIWI_LOG_SKIP, "receiver=%s received=%.2f, no time to decode it", slot->receiver, slot->coverage);
     } else {
         job *j = &D.wait[(D.first + D.count++) % KIWI_QUEUE];

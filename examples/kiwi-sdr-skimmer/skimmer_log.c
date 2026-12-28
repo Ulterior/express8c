@@ -58,7 +58,7 @@ void log_line(time_t at, const char *kind, const char *fmt, ...) {
     va_list ap; va_start(ap, fmt); add(at, kind, fmt, ap); va_end(ap);
 }
 
-void tell(const char *fmt, ...) {
+void log_tell(const char *fmt, ...) {
     char text[KIWI_TELL_LEN];
     va_list ap; va_start(ap, fmt); vsnprintf(text, sizeof text, fmt, ap); va_end(ap);
     fprintf(stderr, "%s\n", text);
