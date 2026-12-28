@@ -8,11 +8,7 @@
 
 /* How the gain of the channel changes from one symbol to the next. ahead: probability of a turn by lo ... hi phases,
  * number h at h + TRK_PHASES/2; behind: the same seen backwards. */
-typedef struct {
-    int levels, lo, hi; float stay, odds, ahead[TRK_PHASES], behind[TRK_PHASES];
-    int nearly_even; float mean, wave, gap;    /* nearly even: any phase after any other. Then the same as a mean, one wave around the
-                                                * circle, and what is missing half a turn away */
-} track_model;
+typedef struct { int levels, lo, hi; float stay, odds, ahead[TRK_PHASES], behind[TRK_PHASES]; } track_model;
 
 /* A low-pass filter for the amplitude of a signal, see subtractft8.c. c, s: a turn over the window, within a block; rot: the
  * same at each block; end: correction for the part of the window that hangs over the ends of the signal. */
@@ -26,7 +22,6 @@ typedef struct {
     int32_t  bit_edge[BIT_CHECKS][NBIT_PAD];
     uint64_t gcol[LDPC_N][2];               /* generator matrix columns, 91 bits   */
     uint32_t crc_bit[LDPC_K];               /* CRC-14 syndrome of each message bit */
-    float information[INFO_SIZE+1];         /* of a soft bit, in bits, by the size of its log-likelihood ratio */
     /* Costas tones at 200 S/s, shifted by each trial frequency offset */
     float csr[NDELF][NCOSTAS][NSPS2], csi[NDELF][NCOSTAS][NSPS2];
     /* sync search: for each lag, array and tone, where the block of spectra has the sync

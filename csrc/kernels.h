@@ -42,7 +42,7 @@ typedef struct {
     void (*demod)(const float *re, const float *im, int i0, demod_t *d);
     /* belief propagation; 1 = valid codeword found. saves the first nsave LLR sums, and the
      * LLRs of round BP_LEARNT unless learnt is NULL */
-    int  (*bp)(const float *llr, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt, int *fewest);
+    int  (*bp)(const float *llr, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt);
     /* order-3 ordered-statistics decoding */
     void (*osd)(const float *llr, const signed char *ap, signed char *cw, int *nhard, float *dmin);
     /* unit phasor of symbol s of a transmission */

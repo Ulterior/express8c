@@ -23,21 +23,20 @@ and at depth 3 `--extra-deep` no longer misses the few messages that only depth 
 [How](OPTIMIZATIONS.md#a-shorter-way-to-refine-the-time)
 1.4.7 is faster on the [Raspberry Pi](#raspberry-pi): its Fourier transforms take [about a third less time](OPTIMIZATIONS.md#stored-fft-plans).
 On a PC nothing changes.
-1.4.8 makes `--extra-deep` 12% faster at depth 2 and 16% at depth 3: it [gives up early](OPTIMIZATIONS.md#giving-up-early) on candidates that
-cannot be decoded.
+1.4.8 made `--extra-deep` faster, but lost 6 of about 35,000 messages in 861 busy slots. 1.4.9 decodes as 1.4.7 does, so they are back.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -99,7 +98,7 @@ versions 1.4.4 and 1.4.0, find 502:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 112 ms | 197 ms | 65 ms | 111 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 128 ms | 235 ms | 73 ms | 131 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 841 ms | 1505 ms | 625 ms | 1002 ms |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 313 ms | 458 ms | 176 ms | 253 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 577 ms | 914 ms | 319 ms | 476 ms |
@@ -291,8 +290,8 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
 | 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 40 ms | 26 ms |
 | 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 82 ms | 50 ms |
-| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 490 | 119 ms | 72 ms |
-| 3 `--extra-deep` | The same, and tries harder | 502 | 205 ms | 118 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 490 | 134 ms | 80 ms |
+| 3 `--extra-deep` | The same, and tries harder | 502 | 242 ms | 136 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
@@ -305,7 +304,7 @@ Depth 3 keeps every message that depth 2 finds, and adds to them. Before version
 ### `--extra-deep`
 
 Decodes signals that are 0.8 to 1.4 dB weaker than depth 2 does, and many more next to strong ones, but takes
-about 3 times as long. It works in these steps:
+about 3.5 times as long. It works in these steps:
 
 1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
 2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal

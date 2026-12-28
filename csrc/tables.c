@@ -111,15 +111,6 @@ static void one_model(track_model *M, int levels, double wander, double stay, in
     double kept = 0.0; M->lo = TRK_PHASES; M->hi = -TRK_PHASES;
     for (int h = 1-TRK_PHASES/2; h < TRK_PHASES/2; h++) if (p[h + TRK_PHASES/2] >= TRK_TAP_MIN*sum) { kept += p[h + TRK_PHASES/2]; if (h < M->lo) M->lo = h; M->hi = h; }
     for (int h = M->lo; h <= M->hi; h++) M->ahead[TRK_PHASES/2 + h] = M->behind[TRK_PHASES/2 - h] = (float)(p[h + TRK_PHASES/2]/kept);
-    const double even = sum/kept/TRK_PHASES;
-    M->nearly_even = exp(-2.0*wander*wander) < TRK_EVEN_MAX;
-    M->mean = (float)even; M->wave = (float)(2.0*exp(-0.5*wander*wander)*even); M->gap = (float)(p[0]/kept);
-}
-static void information(void) {
-    for (int i = 0; i <= INFO_SIZE; i++) {
-        double p = 1.0/(1.0 + exp((double)i/INFO_STEPS));      /* the probability that the bit is wrong */
-        ft8_tab.information[i] = (float)(1.0 + p*log2(p) + (1.0 - p)*log2(1.0 - p));
-    }
 }
 static void tracker(void) {
     ft8_tables *T = &ft8_tab;
@@ -132,4 +123,4 @@ static void tracker(void) {
     for (int i = 0; i <= 2*TRK_STEADY_OFFSETS; i++) one_model(&T->trk_model[TRK_STEADY+i], 1, TRK_STEADY_STEP, 1.0, i - TRK_STEADY_OFFSETS, 2*TRK_STEADY_OFFSETS+1);
 }
 
-void ft8_tables_init(const signed char *osd_gen) { ldpc(osd_gen); information(); demod(); subtraction(); tracker(); }
+void ft8_tables_init(const signed char *osd_gen) { ldpc(osd_gen); demod(); subtraction(); tracker(); }
