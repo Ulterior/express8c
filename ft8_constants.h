@@ -130,12 +130,13 @@
 #define STAGE_FULL     50
 #define STAGE_SAMPLES 3456
 #define ROUND_STAGES    3       /* stages of depth 2; beyond it one more follows ... */
-#define DEEP_STAGES     2       /*   ... or, with --extra-deep, two            */
+#define DEEP_STAGES     3       /*   ... or, with --extra-deep, two, and at depth 3 a third */
+#define TRACK_STAGES    2       /*   the first ones of these use the tracker   */
 #define EARLY_MAX_DT 0.396f     /* s: later signals are not complete at STAGE_MIDDLE */
 #define PASSES_FAST     2       /* passes per stage at depth 1 ...             */
 #define PASSES_FULL     3       /*   ... and at depths 2 and 3                 */
-#define MAXPASS        12       /* sync8 calls per recording: at most 3 at the early
-                                 * stage and 3 at the full one, which may run three times */
+#define MAXPASS        15       /* sync8 calls per recording: at most 3 at the early
+                                 * stage and 3 at the full one, which may run four times */
 
 /* band searched, Hz */
 #define BAND_LOW      200       /* the command line's band                     */
@@ -290,12 +291,13 @@
  * as no model of the channel is exact: this much, and this share of the evidence for a signal */
 #define TRK_CHECK_ERRORS 24
 #define TRK_CHECK_SLACK 10.0f
-#define TRK_CHECK_SLACK_TEXT 5.0f /* the same for a free text or telemetry, but not with the tracker */
 #define TRK_CHECK_SHARE 0.01f
-/* Some kinds of message are rare on the air, but random bits are often one: /R at a callsign, /P at both, R with a locator.
- * They are checked from fewer errors on, and have to be better than chance by this much */
+/* Some kinds of message are rare on the air, but random bits are often one: /R at a callsign, /P at both, R with a locator,
+ * the contest messages, a callsign of 11 characters. Free text and telemetry can be any bits. These are checked from fewer
+ * errors on, and have to be better than chance by this much */
 #define TRK_CHECK_ERRORS_RARE 16
 #define TRK_CHECK_LEAST_RARE 5.0f
+#define TRK_CHECK_LEAST_TEXT 0.0f
 
 /* a-priori decoding: QSO state and the types of known message */
 #define QSO_STATES        6
@@ -434,7 +436,7 @@
 #define SUFFIX2_BIT      57     /*   at the second,                            */
 #define ROGER_BIT        58     /*   R before what follows,                    */
 #define GRID4_BIT        59     /*   and the locator or report                 */
-#define GRID4_BITS       15
+#define CALL58_LONG 6278211847988224LL /* 38^10: with this number or more a callsign has 11 characters */
 #define I3_N3             0
 #define I3_STANDARD       1     /* with /R                                     */
 #define I3_STANDARD_P     2     /* with /P                                     */

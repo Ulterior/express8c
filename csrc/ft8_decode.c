@@ -10,8 +10,9 @@
  * refinement (subtractft8.c), and depth 3 or the channel tracker (track) looks at
  * what is left. With the tracker it then runs a third time (again = 2), with a longer
  * filter for the subtraction, which leaves more of the stations that are almost on
- * top of another one. These stages only add messages, so nothing that depth 2 decodes
- * can be lost.
+ * top of another one. At depth 3 a last stage (again = 3) looks at what is still left without
+ * the tracker, for the few messages that only depth 3 finds. These stages only add messages, so
+ * nothing that depth 2 decodes can be lost.
  *
  * All candidates of a pass see the same audio, so they run in parallel. Their
  * results are then used in candidate order, so the output does not depend on
@@ -54,7 +55,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     (void)nutc;
     ft8_state *S = ctx_state(ctx);
     S->refine_fix = again > 0;
-    S->filter = &ft8_tab.filter[again > 1 ? FILTER_LONG : FILTER_NORMAL];
+    S->filter = &ft8_tab.filter[track && again > 1 ? FILTER_LONG : FILTER_NORMAL];
     float *dd = S->dd, *dd1 = S->dd1, *f1_save = ctx_fd_f1_save(ctx), *xdt_save = ctx_fd_xdt_save(ctx);
     int *itone_save = ctx_fd_itone_save(ctx), *subtracted = ctx_fd_lsubtracted(ctx), *ndec_early = ctx_fd_ndec_early(ctx);
     char *messages = ctx_fd_allmessages(ctx);

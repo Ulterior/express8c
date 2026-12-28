@@ -20,6 +20,9 @@ of the same routines; some of their measurements are of the HTTP server on the
    - a second try a little beside the best time and frequency.
 3. **New: the same once more with a longer filter for the subtraction.** This finds stations that are almost on top of a stronger one.
 
+4. **Depth 3 on what is still left, since 1.4.4.** Only at depth 3. The tracker misses a few signals that the soft bits of depth 3 decode. In
+   1,788 slots from a KiwiSDR there were 43 such messages, some of them strong; now there is one, and it is false. It takes about 12% more time.
+
 At depth 3 the steps 2 and 3 also use harder error correction and more second tries. Each step only adds messages.
 
 ### Other stations in the way (`try_with_interference` in `csrc/ft8b.c`)
@@ -47,13 +50,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 |
-|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 |
+|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted
@@ -79,13 +82,13 @@ In other recordings, with 1.4.0:
 Noise or a damaged signal can lead the error correction to a wrong message, and one in 2^14 of those passes the checksum. Most wrong
 messages have impossible fields or callsigns, but any random bits are a valid free text (or telemetry), such as `4B+HUILPVLMHG`. The check
 that a message has to explain the recording far better than a random one was used only for what depth 3 or a second try finds. Since 1.4.1 it
-is also used for every free text with more than 24 corrected bits, with a stricter limit (`TRK_CHECK_SLACK_TEXT`).
+is also used for every free text with more than 24 corrected bits, with a stricter limit. Version 1.4.4 [goes further](#more-kinds-of-false-messages).
 
 - It rejects 89% of 15,375 wrong results of the error correction in the 54 recordings; those fail the checksum, but are otherwise the same.
 - It loses none of 5,781 real free texts at depth 2 and 6,006 at depth 3. They were weak signals in noise, and in the 54 recordings, partly on
   top of other stations or cut off at the start.
 - Used for messages with callsigns, too, it would lose real ones, for example `EA8AIN G4TCI IO81`.
-- With the tracker of `--extra-deep` the limit stays as it was: with a stricter one, 23 of 7,163 real free texts were lost.
+- With the tracker of `--extra-deep` the limit stayed as it was: with a stricter one, 23 of 7,163 real free texts were lost.
 
 ### False messages with `/P`, `/R` or `R`
 
@@ -101,6 +104,27 @@ at every depth.
   the 1,903 that were found.
 - The 54 test recordings give the same messages as before.
 - In VHF contests these messages are normal. There are no recordings of one in these tests, so the limits may need another look for that.
+
+### More kinds of false messages
+
+Other kinds of message are valid with almost any bits, too, and rare on shortwave. Since 1.4.4 the check includes them. All with more than 16
+corrected bits have to explain the recording better than chance:
+
+| Kind | Example of a false one | Limit |
+|---|---|---|
+| Contest messages: RTTY Roundup, EU VHF, Field Day | `7J5WFB BT1MEJ R 599 3189`, `<...> <...> 531872 RR65PW` | 5 above chance |
+| A callsign of 11 characters | `CQ 98E6TVYNCR5` | 5 above chance |
+| Free text and telemetry | `V/EV9GWRFXTHO` | 0 (`TRK_CHECK_LEAST_TEXT`) |
+
+The first of the 11 characters of a random callsign is a blank in one of 38 cases, so nearly all of them are that long. Real ones are shorter: the
+longest in the slots below was `OE100OEVSV`, with 10.
+
+- In 1,788 slots from a KiwiSDR at depth 3 with `--extra-deep` it removes 31 of 41,900 messages, all of them false. One real message,
+  `DG6YMK ON4JPV -02`, is missing as well: a false one 10 Hz beside it was subtracted before, and that happened to help.
+- The real free texts there, such as `TNX 73 HNY`, were at least 16 above chance, and the false ones below it.
+- In 330 synthetic recordings with 3,079 signals of these kinds and of similar ones it loses 13 of the 2,317 that were found: 10 of 868
+  contest messages, 2 of 575 free texts, and one callsign of 11 characters.
+- Callsigns with up to 10 characters and the messages of DXpeditions stay as they were, because real ones are common.
 
 ### Tried and left out in version 1.4
 

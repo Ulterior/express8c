@@ -144,12 +144,15 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         // all of depth 2 first, so that nothing it finds can be lost, then what goes beyond it
         if (extra_deep || params->ndepth >= DEPTH_DEEP || params->refine_fix) iterations[ROUND_STAGES] = STAGE_FULL;
         if (extra_deep) iterations[ROUND_STAGES + 1] = STAGE_FULL;
+        // the tracker misses a few messages that the methods of depth 3 find
+        if (extra_deep && params->ndepth >= DEPTH_DEEP) iterations[ROUND_STAGES + 2] = STAGE_FULL;
     }
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
         const int again = i >= ROUND_STAGES ? i - ROUND_STAGES + 1 : 0;   // number of the stage beyond depth 2
-        beyond_depth2 = again && extra_deep;
+        const bool track = extra_deep && again && again <= TRACK_STAGES;
+        beyond_depth2 = track;
 
         ft8_decode_run(&mycallback,
         decode_context_ptr,
@@ -171,7 +174,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         mycall,
         hiscall,
         again,
-        again && extra_deep);
+        track);
 
     }
     merge_doubles(decodes, before, decode_context_ptr);

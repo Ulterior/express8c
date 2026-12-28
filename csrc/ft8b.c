@@ -4,6 +4,7 @@
  * Runs on several threads at once: it only reads the shared state, and writes
  * its result. */
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 #include "../ft8_constants.h"
 #include "state.h"
@@ -182,13 +183,19 @@ static __attribute__((noinline)) int believable_alone(const demod_t *D, const in
     return believable(D, itone, apmask, slack, share, T);
 }
 
-/* Kinds of standard message that stations hardly send, but random bits often are: /R at a callsign, /P at both, or R with
- * a locator */
-static int rare_kind(const signed char *cw, int i3) {
-    if (i3 != I3_STANDARD && i3 != I3_STANDARD_P) return 0;
+static int64_t number(const signed char *cw, int from, int bits) {
+    int64_t v = 0; for (int i = 0; i < bits; i++) v = 2*v + cw[from+i];
+    return v;
+}
+
+/* Kinds of message that stations hardly send, but random bits often are: in a standard message /R at a callsign, /P at
+ * both, or R with a locator; the contest messages; and a callsign of the greatest length */
+static int rare_kind(const signed char *cw, int i3, int n3) {
+    if (i3 == I3_N3) return n3 == N3_FIELD_DAY || n3 == N3_FIELD_DAY_2 || n3 == N3_WSPR;
+    if (i3 == I3_RTTY || i3 == I3_EU_VHF) return 1;
+    if (i3 == I3_NONSTANDARD) return number(cw, HASH12_BITS, CALL58_BITS) >= CALL58_LONG;       /* it follows a hash */
     if (i3 == I3_STANDARD ? cw[SUFFIX1_BIT] || cw[SUFFIX2_BIT] : cw[SUFFIX1_BIT] && cw[SUFFIX2_BIT]) return 1;
-    int grid = 0; for (int i = 0; i < GRID4_BITS; i++) grid = 2*grid + cw[GRID4_BIT+i];
-    return cw[ROGER_BIT] && grid <= MAXGRID4;
+    return cw[ROGER_BIT] && number(cw, GRID4_BIT, GRID4_BITS) <= MAXGRID4;
 }
 
 /* The error correction has found the codeword cw: is it a message? 1 yes, 0 no, -1 no, and other soft bits will not help.
@@ -202,10 +209,10 @@ static int accept(const ft8b_env *E, const demod_t *D, track_t *T, const signed 
     if (i3 > I3_LAST || (i3 == I3_N3 && (n3 > N3_LAST || n3 == N3_UNUSED))) return 0;
     if (!unpack77_check(R->c77, E->ctx)) return 0;
     get_ft8_tones_from_77bits(cw, R->itone, E->ctx);
-    const int rare = rare_kind(cw, i3), free_text = i3 == I3_N3 && (n3 == N3_FREE_TEXT || n3 == N3_TELEMETRY);   /* any bits are one */
-    if (R->nharderrors > (rare ? TRK_CHECK_ERRORS_RARE : TRK_CHECK_ERRORS)) {
-        const float slack = rare ? -TRK_CHECK_LEAST_RARE : free_text && !E->track ? TRK_CHECK_SLACK_TEXT : TRK_CHECK_SLACK;
-        const float share = rare ? 0.0f : TRK_CHECK_SHARE;
+    const int rare = rare_kind(cw, i3, n3), free_text = i3 == I3_N3 && (n3 == N3_FREE_TEXT || n3 == N3_TELEMETRY);   /* any bits are one */
+    if (R->nharderrors > (rare || free_text ? TRK_CHECK_ERRORS_RARE : TRK_CHECK_ERRORS)) {
+        const float slack = rare ? -TRK_CHECK_LEAST_RARE : free_text ? -TRK_CHECK_LEAST_TEXT : TRK_CHECK_SLACK;
+        const float share = rare || free_text ? 0.0f : TRK_CHECK_SHARE;
         if (E->track && !believable(D, R->itone, apmask, slack, share, T)) {
             ft8_kern->track_prepare(D, NULL, NULL, 0, T);               /* as it was */
             return 0;

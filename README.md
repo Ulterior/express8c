@@ -15,19 +15,21 @@ way, and finds stations almost on top of a stronger one. A `*` marks what only i
 1.4.2 no longer shows `<K1ABC>` or `<W9XYZ>` by mistake for a [hashed callsign](#hashed-callsigns) that is not known.
 1.4.3 shows fewer [false messages with `/P`, `/R` or `R`](OPTIMIZATIONS.md#false-messages-with-p-r-or-r), and a message only once if its hashed callsign
 becomes known within the slot. [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr) takes bands such as `20m`, and leaves a receiver that brings no messages.
+1.4.4 shows even fewer false messages, now also [contest messages, free texts and long callsigns](OPTIMIZATIONS.md#more-kinds-of-false-messages),
+and at depth 3 `--extra-deep` no longer misses the few messages that only depth 3 found. For that it takes 12% longer.
 
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 |
-|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 |
+|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -293,7 +295,7 @@ Depth 3 keeps every message that depth 2 finds, and adds to them. Before version
 ### `--extra-deep`
 
 Decodes signals that are 0.8 to 1.4 dB weaker than depth 2 does, and many more next to strong ones, but takes
-about 4 times as long. It works in four steps:
+about 4 times as long. It works in these steps:
 
 1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
 2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal
@@ -302,6 +304,7 @@ about 4 times as long. It works in four steps:
 3. If a signal is there but does not decode, it tries more: as if another station hit some of the tones, with the noise of each tone
    measured by itself, and 5 or 10 ms beside the best time. At depth 3 it goes up to 15 ms and 0.5 Hz beside it.
 4. It takes the signals out once more, in a way that leaves stations only a few Hz away in place, and looks again.
+5. At depth 3 it looks at what is still left as depth 3 does without the option.
 
 In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4 found.
 
@@ -319,8 +322,8 @@ Synthetic signals at depth 2, each decoded with and without the option:
 
 - In the 54 test recordings it finds 60 more messages than depth 2 and loses none. With depth 3 it finds 71 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
-- Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds. A signal
-  that only depth 3 without the option finds can be missing, but that is rare.
+- Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds.
+- In 1,788 slots from a KiwiSDR it adds 3,699 messages to the 38,233 of depth 3. It misses one, a false one.
 - False decodes in these 2,450 synthetic recordings: 16 at depth 2 instead of 6, and 17 at depth 3 instead of 11. In
   3,000 recordings of noise alone there were none.
 - `--refine-fix` of earlier versions still works at depth 2. Depth 3 and `--extra-deep` include it.
