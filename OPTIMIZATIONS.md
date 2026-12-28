@@ -1,10 +1,88 @@
 # Optimizations
 
-How the decoder was made faster, how it was checked that no signals are lost, and how it
-can find more.
-The newest work comes first. The older notes below it describe earlier versions
-of the same routines; some of their measurements are of the HTTP server on the
-`api` branch, and some of the files and tools they name are gone.
+How the decoder was made faster, how it was checked that no signals are lost, and how it can find more.
+
+[What did not work](#what-did-not-work) comes first. After that the newest work comes first. The older notes describe earlier versions of the
+same routines; some of their measurements are of the HTTP server on the `api` branch, and some of the files and tools they name are gone.
+
+## What did not work
+
+Ideas that were tried and measured, or that cannot work. **Please read this before you suggest an improvement.** "Slots" are recordings
+from a KiwiSDR; gained and lost are messages, against the version of that time.
+
+Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7, AVX2, one thread):
+
+| Part | Share |
+|---|---|
+| Error correction, second stage (`osd`) | 34% |
+| Channel tracker: all runs through the symbols (`track`) | 21% |
+| Error correction, first stage (`bp`) | 12% |
+| Subtraction of signals, without its Fourier transforms | 12% |
+| Channel tracker: likelihoods (`track_prepare`) | 6% |
+| Fourier transforms, all together | 4% |
+| Synchronisation: `sync_power`, `sync_bins` | 3% |
+| Everything else | 8% |
+
+### Speed
+
+- **Sharing the sums of the three sync patterns in `sync_bins`.** Not possible: the patterns are 144 steps apart, but the search covers 125
+  lags. All 375 sums are different.
+- **Ending the search in `osd` early** when the smallest possible weight of the flipped bits is too large. That could skip 12 to 21% of the
+  pairs, in a small part of the routine. Most candidates are noise, and for noise the best distance is large.
+- **Counting the failed checks in `bp` without a loop:** no measurable gain.
+- **Keeping the sums over the tones and the run of the first model** in the tracker for its next call: 0.7%.
+- **Sliding windows instead of lane permutations** in the tracker (`wander`): no faster, probably because the processor has to wait for values
+  that were just written.
+- **Updating the spectra only where a signal was subtracted,** and a recursive filter in `band_power`: not tried. All Fourier transforms take
+  4% and that filter 1%, so there is little to gain.
+- **Rejecting candidates by a phase rotation** instead of the second downsampling: would save about 3%, and wrongly rejects 1 candidate in
+  48,000.
+- **Subtracting signals that are 100 Hz apart side by side:** no faster on 2 cores (more memory traffic, uneven tasks). It may pay off on
+  more cores.
+- **Letting idle threads spin before they sleep:** no difference.
+
+### Finding more: the tracker
+
+- **Other amplitudes for the fading signal** in place of the medians of three equally likely parts: with the mean power of each part 11 gained
+  and 13 lost in 149 slots and the 54 recordings.
+- **Interference also on the tone of the signal itself,** not only on the other seven: 5 gained, 21 lost.
+- **An exact model of a fading gain:** much slower, not better.
+- **Measuring the noise of each tone again** with what the error correction has learnt: nothing.
+- **A third round of feedback** from the error correction: nothing.
+
+### Finding more: search and soft bits
+
+- **A lower threshold for candidates,** 1.1 instead of 1.3: 1 more message in the 54 recordings, 3 more in 149 slots, 11 more in 240 synthetic
+  recordings, nothing lost. It takes 16% longer, so it is left out. It also shows how little a better search could bring.
+- **A third start time for each frequency:** 0.2% more, 3 to 8% longer.
+- **What WSJT-X 3.0.2 does,** at depth 2 without the tracker, in noise and with 0.5 Hz fading: together 0.19 and 0.35 dB. That is a squared
+  metric after the first pass (0.05 and 0.20), a fifth set of soft bits, the strongest of the others (0.08 and 0.11), more attempts of the
+  second stage of the error correction (0.09 and 0.06), and a wider time search (nothing).
+- **Adding up all tone patterns** instead of taking the best: 0.02 and 0.34 dB. The tracker brings more than all of these.
+- **Feeding what the error correction has learnt back into the soft bits of 2 and 3 symbols:** finds less than the second try, for more time.
+- **The average of the soft bits:** almost nothing.
+- **The harder error correction of depth 3 also for its second tries:** 10% more time, less than 1% more signals.
+
+### Finding more: subtraction
+
+- **A filter length chosen for each signal,** from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more next to
+  strong ones, but in the shifted recordings it gained 12 and lost 42 messages: it takes a weak station close by for fading.
+- **Subtracting twice with the same filter,** which follows changes better: less than that.
+- **Fitting all decoded signals once more** to what is left after the subtraction: slightly worse.
+- **The longer filter in place of the normal one:** 33 gained, 75 lost. So it has [a stage of its own](#a-longer-filter-for-the-subtraction-nfilt_long).
+- **The longer filter only near the signals found:** hardly faster, and finds less than half as much.
+
+### Known, and on purpose
+
+- The time refinement at depth 2 measures [the wrong part of the spectrum](#found-not-changed-refine-dt-power-measured-over-the-wrong-span).
+  The corrected one finds more on balance, but loses messages that the other finds, so depth 3 and `--extra-deep` use it in addition.
+
+### Not tried yet
+
+- Subtracting overlapping stations together, with one fit for all of them.
+- "Layered" belief propagation, or min-sum in its place.
+- Choosing codewords by their checksum in `osd`. It would probably bring more false messages.
+- A noise baseline in pieces, for receivers with notches.
 
 ## Extra deep decoding, version 1.4
 
@@ -128,15 +206,6 @@ longest in the slots below was `OE100OEVSV`, with 10.
 - Some programs put the blanks behind a short callsign instead of before it. Version 1.4.4 took such callsigns for long ones, and lost 3 of 8,197
   messages in 566 other slots: `CQ EK/RX3DPK` twice and `CQ HC1MD/2`. Since 1.4.5 a callsign counts as long only without a blank at either end.
 
-### Tried and left out in version 1.4
-
-- A filter length chosen for each signal, from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more
-  next to strong ones, but in the shifted recordings it gained 12 and lost 42 messages: it takes a weak station close by for
-  fading.
-- Subtracting twice with the same filter, which follows changes better: less than that.
-- Measuring the noise of each tone again with what the error correction has learnt: nothing.
-- The longer filter only near the signals found: hardly faster, and finds less than half as much.
-
 ## Keep everything, and a second try
 
 Version 1.3 finds more at depth 2 and 3, with and without `--extra-deep`. Depth 1 is unchanged.
@@ -181,9 +250,6 @@ Synthetic signals, 34,027 in 2,450 recordings not used for tuning:
 - No signal that depth 2 finds is lost at depth 3 or with `--extra-deep`.
 - In 6,000 recordings of noise there is no false decode at any setting.
 - 1 and 4 threads, with and without AVX2, Linux, Windows and ARM: the same output.
-- Tried and left out: feeding what the error correction has learnt back into the soft bits of 2 and 3 symbols (finds less than the
-  second try for more time), a third round of that in the tracker (nothing), the average of the soft bits (almost nothing), and
-  the harder error correction of depth 3 for its second tries (10% more time, less than 1% more signals).
 
 ## Strong signals that were missed
 
@@ -211,7 +277,6 @@ The messages in the 54 recordings are in the [table above](#results-of-version-1
   messages are lost for 277 to 393 gained; they are close to the limit.
 - In 1,200 recordings of noise the number of false decodes stayed the same: 3 at depth 3, none with `--extra-deep`.
 - What still depends on the shift are signals close to the limit, mostly next to much stronger ones.
-- Tried and left out: a third start time for each frequency. It finds 0.2% more and takes 3 to 8% longer.
 
 ## A shorter way to refine the time
 
@@ -332,17 +397,6 @@ to 70 Hz away; a busy band has 15 to 39 signals.
 - Time per recording with 4 threads: 20 to 46 ms at depth 2, 40 to 86 ms at depth 3.
 - 1, 3 and 4 threads, with and without AVX2, Linux and Windows: the same output for all 54
   recordings.
-
-### Tried and left out
-
-Gains at depth 2 without the tracker, in noise and with 0.5 Hz fading:
-
-- What WSJT-X 3.0.2 does, together: 0.19 and 0.35 dB. That is a squared metric after the first
-  pass (0.05 and 0.20), a fifth set of soft bits, the strongest of the others (0.08 and 0.11), more
-  OSD attempts (0.09 and 0.06), and a wider time search (nothing).
-- Adding up all tone patterns instead of taking the best: 0.02 and 0.34 dB.
-- An exact model of a fading gain in the tracker: much slower, not better.
-- Fitting all decoded signals once more to what is left after subtraction: slightly worse.
 
 ## Two smaller changes
 
@@ -493,14 +547,6 @@ candidate order.
 - Every inner value with 1, 3 and 4 threads, with and without AVX2: bit-identical.
 - Address, undefined-behaviour and thread sanitizers and valgrind: no errors.
   Silence, clipping, short, late and cut-off recordings decode as before.
-
-### Tried and left out
-
-- Rejecting candidates by a phase rotation instead of the second downsampling: would
-  save about 3%, and wrongly rejects 1 candidate in 48,000.
-- Subtracting signals that are 100 Hz apart side by side: no faster on 2 cores (more
-  memory traffic, uneven tasks). It may pay off on more cores.
-- Letting idle threads spin before they sleep: no difference.
 
 ## Option: corrected time refinement (`--refine-fix`)
 
