@@ -144,7 +144,15 @@ KIN float KN(total)(const KN(gain_t) *g, int levels) {
 KIN void KN(wander)(KN(gain_t) *g, float scale, const track_model *M, const float *taps, int lo, int hi) {
     KN(gain_t) o; const int levels = M->levels; const v8f least = SET8(TRK_GAIN_MIN);
 #define ABOVE(x) SEL8((x) > least, x, SET8(0.0f))
-    for (int l = 0; l < levels; l++) o.v[l][0] = o.v[l][1] = SET8(0.0f);
+    if (M->nearly_even) {
+        const v8f c = LD8(ft8_tab.trk_cos), s = LD8(ft8_tab.trk_sin), mean = SET8(M->mean), wave = SET8(M->wave), gap = SET8(M->gap);
+        for (int l = 0; l < levels; l++) {
+            const v8f a = g->v[l][0], b = g->v[l][1], dif = a - b, even = mean*SET8(KN(hsum)(a + b));
+            const v8f w = wave*(SET8(KN(hsum)(dif*c))*c + SET8(KN(hsum)(dif*s))*s);
+            o.v[l][0] = even + w - gap*b; o.v[l][1] = even - w - gap*a;
+        }
+        lo = 1; hi = 0;                                        /* no single turns */
+    } else for (int l = 0; l < levels; l++) o.v[l][0] = o.v[l][1] = SET8(0.0f);
     for (int h = lo; h <= hi; h++) {                           /* turned by h phases: phase q gets what was at q - h */
         const v8i from = (v8i){0,1,2,3,4,5,6,7} - h, other = -((from >> 3) & 1);
         const v8f w = SET8(taps[h + TRK_PHASES/2]);

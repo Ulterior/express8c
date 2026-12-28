@@ -134,9 +134,9 @@ int write_wav_file(const char * const dest, uint32_t sample_rate, uint16_t num_c
                 v = samples[channel_idx][i];
             }
             v *= SAMPLE_MAX;
-            int16_t v_int = v;
+            const int16_t v_int = (int16_t)v;
             // write one sample
-            if (1 != write_le_int16(f, v)){
+            if (1 != write_le_int16(f, v_int)){
                 fclose(f);
                 return OUTPUT_ERROR;
             }            

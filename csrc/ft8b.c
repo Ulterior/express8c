@@ -11,7 +11,7 @@
 #include "fft.h"
 #include "ft8b.h"
 #include "simd.h"
-extern int  decode174_91(const float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin, float *learnt);
+extern int  decode174_91(const float *llr, const signed char *apmask, int maxosd, float least, signed char *cw, float *dmin, float *learnt);
 extern void rank_floats(const float *v, int n, int *order);
 extern void get_ft8_tones_from_77bits(signed char *msgbits, int *itone, void *ctx);
 extern int  unpack77_check(char *c77, void *ctx);
@@ -140,17 +140,18 @@ static int apply_ap(const ft8b_env *E, int n, float f1, const float *llra, float
 }
 
 /* Soft bits of the channel tracker, then the error correction. If that fails, what it has learnt about the bits
- * helps the tracker to tell the tones apart, and it tries again. */
+ * helps the tracker to tell the tones apart, and it tries again, unless the soft bits are hopeless. */
 static int track_and_decode(track_t *T, float *llr, const signed char *apmask, int maxosd, signed char *cw, float *dmin) {
     float known[NBIT_PAD], learnt[NBIT_PAD];
-    int nhard = decode174_91(llr, apmask, maxosd, cw, dmin, known);
+    int nhard = decode174_91(llr, apmask, maxosd, TRK_LEAST, cw, dmin, known);
+    if (nhard == DECODE_HOPELESS) return nhard;
     for (int r = 1; r <= TRK_ROUNDS && (nhard < 0 || nhard > MAX_HARD_ERRORS); r++) {       /* with that many errors it is no message */
         for (int i = 0; i < LDPC_N; i++) {
             float v = TRK_FEEDBACK*(known[i] - llr[i]);
             learnt[i] = v > TRK_FEEDBACK_MAX ? TRK_FEEDBACK_MAX : v < -TRK_FEEDBACK_MAX ? -TRK_FEEDBACK_MAX : v;
         }
         ft8_kern->track(T, 0, TRK_MODELS, NULL, learnt, llr);
-        nhard = decode174_91(llr, apmask, r == TRK_ROUNDS ? maxosd : -1, cw, dmin, known);
+        nhard = decode174_91(llr, apmask, r == TRK_ROUNDS ? maxosd : -1, TRK_LEAST, cw, dmin, known);
     }
     return nhard;
 }
@@ -253,7 +254,7 @@ static int second_try(const ft8b_env *E, int start, float f1, float xbase, int m
         /* a small change of frequency only matters over 2 or 3 symbols */
         const int from = !E->track && df ? 1 : 0, to = E->track ? 1 : df ? SECOND_TRY_SETS : NLLR;
         for (int set = from; set < to; set++) {
-            R->nharderrors = E->track ? track_and_decode(T, llr, apmask, maxosd, cw, &R->dmin) : decode174_91(D->llr[set], apmask, SECOND_TRY_OSD, cw, &R->dmin, NULL);
+            R->nharderrors = E->track ? track_and_decode(T, llr, apmask, maxosd, cw, &R->dmin) : decode174_91(D->llr[set], apmask, SECOND_TRY_OSD, OSD_ALWAYS, cw, &R->dmin, NULL);
             if (accept(E, D, T, apmask, cw, xbase, 1, R) > 0) { R->f1 = f; R->xdt = (at - 1)*((float)NDOWN/FT8_FS); return 1; }
         }
     }
@@ -349,7 +350,7 @@ void ft8b(const ft8b_env *E, float f1, float xdt, float xbase, ft8b_result *R) {
         else if (!apply_ap(E, ipass - nllr, f1, E->track ? tracked : D.llr[0], llrz, apmask, &R->iaptype)) continue;
         else if (E->track) use_known_bits(&D, T, apmask, llrz);
         if (set == TRK_LLR) { memcpy(llrz, tracked, sizeof llrz); R->nharderrors = track_and_decode(T, llrz, apmask, maxosd, cw, &R->dmin); }
-        else R->nharderrors = decode174_91(llr, apmask, maxosd, cw, &R->dmin, NULL);
+        else R->nharderrors = decode174_91(llr, apmask, maxosd, !E->track || set < 0 ? OSD_ALWAYS : set ? TRK_LEAST_GROUP : TRK_LEAST_SYMBOL, cw, &R->dmin, NULL);
         const int is_message = accept(E, &D, T, apmask, cw, xbase, 0, R);
         if (is_message) { R->tried = 0; R->ok = is_message > 0; return; }
     }

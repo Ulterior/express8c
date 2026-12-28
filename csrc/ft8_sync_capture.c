@@ -36,7 +36,7 @@ void ft8_sync_publish(const float *red, int nbin, int ia, int ib,
      *
      * nzhsym is kept and reported as sync_stage, so a client can say which stage
      * the curve came from rather than having to know this. */
-    if (sy_have) return;
+    if (!sy_on || sy_have) return;
     float *copy = (float *)malloc(sizeof(float) * (size_t)nbin);
     if (!copy) return;                                /* diagnostic only: fail quietly */
     memcpy(copy, red, sizeof(float) * (size_t)nbin);

@@ -351,12 +351,13 @@ KIN v8f KN(atanh2)(v8f x) {                                    /* 2 platanh(x): 
     y = y + y;
     return (v8f)((v8i)y | ((v8i)x & sgn));
 }
-KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt) {
+KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt, int *fewest) {
     enum { NE = NSLOT*NCHK_PAD };
     const ft8_tables *T = &ft8_tab;
     ALIGNED_LOCAL(float, llr, NBIT_PAD); ALIGNED_LOCAL(float, z, NBIT_PAD); ALIGNED_LOCAL(float, zsum, NBIT_PAD);
     ALIGNED_LOCAL(float, tov, NE + LANES); ALIGNED_LOCAL(float, ve, NE);
     int any_ap = 0, ncnt = 0, nclast = 0;
+    *fewest = LDPC_M;
     for (int i = 0; i < LDPC_N; i++) { llr[i] = llr_in[i]; any_ap |= ap[i]; }
     for (int i = LDPC_N; i < NBIT_PAD; i++) llr[i] = 0.0f;
     memset(tov, 0, sizeof(float)*(NE + LANES)); memset(zsum, 0, sizeof(float)*NBIT_PAD);
@@ -375,6 +376,7 @@ KFN int KN(bp)(const float *llr_in, const signed char *ap, int nsave, float zsav
             v8i par = SET8I(0); for (int t = 0; t < NSLOT; t++) par ^= GT8(LD8(ve + t*NCHK_PAD + m), SET8(0.0f));
             for (int q = 0; q < LANES; q++) ncheck -= par[q];
         }
+        if (ncheck < *fewest) *fewest = ncheck;
         if (ncheck == 0) {
             uint32_t crc = 0;
             for (int i = 0; i < LDPC_N; i++) cw[i] = z[i] > 0.0f;

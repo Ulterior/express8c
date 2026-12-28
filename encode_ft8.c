@@ -207,7 +207,7 @@ int encode_multift8_cli(int argc, char* argv[], int cmdpos) {
     size_t message_lengths[MULTIFT8_MAX_MESSAGES];
     size_t messages_i = 0;
     memset(messages, 0x0, sizeof(messages));
-    memset(messages, 0x0, sizeof(message_lengths));    
+    memset(message_lengths, 0x0, sizeof(message_lengths));
     size_t line_number = 0;
     while(1) {
         char line_buf[INPUT_LINE_LEN];
