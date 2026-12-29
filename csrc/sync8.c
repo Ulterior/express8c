@@ -13,7 +13,7 @@
 #include "fft.h"
 #include "pool.h"
 #include "ft8_sync_capture.h"
-extern void baseline(float *savg, int *nfa, int *nfb, float *sbase);
+extern void baseline(float *savg, int *nfa, int *nfb, float *sbase, float *parts);
 extern void rank_floats(const float *v, int n, int *order);
 
 enum { N_SPEC = (NHSYM+SPEC_TASK-1)/SPEC_TASK, N_BASE = (NBASE+BASE_TASK-1)/BASE_TASK };   /* tasks */
@@ -72,7 +72,7 @@ static float percentile40(const float *v, int ia, int iz, int *indx) {
 
 /* candidate(3,*): frequency, time, sync strength; returns their number */
 int sync8(ft8_state *S, int *nfap, int *nfbp, float syncmin, int nfqso, int maxcand, int nzhsym,
-          float *candidate, float *sbase) {
+          float *candidate, float *sbase, float *parts) {
     const float tstep = NSTEP/(float)FT8_FS, df = FT8_DF;
     int nfa = *nfap, nfb = *nfbp, nwin = nfb - nfa;            /* keep clear of the filter edges */
     if (nfa < BAND_LOW_LIMIT)  { nfa = BAND_LOW_LIMIT;  if (nwin < BAND_MIN_WIDTH) nfb = nfa + nwin; }
@@ -81,7 +81,7 @@ int sync8(ft8_state *S, int *nfap, int *nfbp, float syncmin, int nfqso, int maxc
     int ia = (int)floorf(nfa/df + 0.5f), ib = (int)floorf(nfb/df + 0.5f);
     if (ia < 1) ia = 1;
     int iz = ib - ia + 1;
-    if ((int)floorf(SYNC_PERCENTILE*iz + 0.5f) < 1) { memset(sbase, 0, sizeof(float)*NH_SPEC); return 0; }
+    if ((int)floorf(SYNC_PERCENTILE*iz + 0.5f) < 1) { memset(sbase, 0, sizeof(float)*NH_SPEC); memset(parts, 0, sizeof(float)*NH_SPEC); return 0; }
 
     int klo = (int)((nfa - BAND_MARGIN_LOW)*(float)DS_BLK) & ~(DS_ALIGN-1),
         khi = ((int)((nfb + BAND_MARGIN_HIGH)*(float)DS_BLK) + DS_ALIGN-1) & ~(DS_ALIGN-1);
@@ -99,7 +99,7 @@ int sync8(ft8_state *S, int *nfap, int *nfbp, float syncmin, int nfqso, int maxc
     S->npass++;
     ft8_parallel(sync_task, J, (iz + SYNC_BLOCK - 1)/SYNC_BLOCK);
     for (int c = 1; c < N_BASE; c++) for (int i = 0; i < NH_SPEC; i++) J->savg[0][i] += J->savg[c][i];
-    baseline(J->savg[0], &nfa, &nfb, sbase);
+    baseline(J->savg[0], &nfa, &nfb, sbase, parts);
     free(J);
 
     float base = percentile40(red, ia, iz, indx), base2 = percentile40(red2, ia, iz, indx2);

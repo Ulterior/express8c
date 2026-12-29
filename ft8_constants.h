@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.5.0"
+#define EXPRESS8C_VERSION "1.6.0"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -110,6 +110,14 @@
 #define FILTER_NORMAL   0
 #define FILTER_LONG     1
 #define PHB            32       /* samples per phase block                     */
+#define TOGETHER_NEAR 50.0f     /* Hz: stations closer than this overlap; their amplitudes are found together, ... */
+#define TOGETHER_STEP  64       /*   ... at every 64th sample, ...             */
+#define TOGETHER_RATIO (TOGETHER_STEP/SUBD)
+#define TOGETHER_POINTS (NMAX/TOGETHER_STEP + 2)
+#define TOGETHER_TASK  64       /*   ... this many points per task, ...        */
+#define TOGETHER_ROUNDS 15      /*   ... in this many rounds, ...              */
+#define TOGETHER_DAMP 0.01f     /*   ... a little too small, in case two of them are hardly different */
+#define TOGETHER_LEAST 1e-4     /* less of the filter's window than this is none */
 #define TRIALS          3       /* start times compared by the refinement      */
 #define TRIAL_STEP     90       /* samples between them                        */
 #define TRIAL_LEN  (NMAX+2)     /* samples of the rest that is measured        */
@@ -138,13 +146,13 @@
 #define STAGE_FULL     50
 #define STAGE_SAMPLES 3456
 #define ROUND_STAGES    3       /* stages of depth 2; beyond it one more follows ... */
-#define DEEP_STAGES     3       /*   ... or, with --extra-deep, two, and at depth 3 a third */
-#define TRACK_STAGES    2       /*   the first ones of these use the tracker   */
+#define DEEP_STAGES     4       /*   ... or, with --extra-deep, three, and at depth 3 four */
+#define TRACK_STAGES    2       /*   the first ones of these use the tracker, and so does the last one, after subtract_together */
 #define EARLY_MAX_DT 0.396f     /* s: later signals are not complete at STAGE_MIDDLE */
 #define PASSES_FAST     2       /* passes per stage at depth 1 ...             */
 #define PASSES_FULL     3       /*   ... and at depths 2 and 3                 */
-#define MAXPASS        15       /* sync8 calls per recording: at most 3 at the early
-                                 * stage and 3 at the full one, which may run four times */
+#define MAXPASS        18       /* sync8 calls per recording: at most 3 at the early
+                                 * stage and 3 at the full one, which may run five times */
 
 /* band searched, Hz */
 #define BAND_LOW      200       /* the command line's band                     */
@@ -208,7 +216,9 @@
 #define QUAL_SCALE    60.0f     /* quality = 1 - (errors + distance)/60        */
 #define EME_DELAY      2.0f     /* s                                           */
 #define REUSE_CHANGE   1e-8     /* a failed candidate is tried again if its band
-                                 * changed by more than this share of its energy */
+                                 * changed by more than this share of its energy, ... */
+#define REUSE_CHANGE_DEEP 1e-4  /*   ... beyond depth 2 ...                    */
+#define REUSE_CHANGE_LAST 1e-2  /*   ... and in the last stage of --extra-deep */
 
 /* noise baseline */
 #define BASE_SEGMENTS    10
@@ -237,6 +247,7 @@
 #define OSD_TAU          14     /* parity bits hashed to find triples          */
 #define OSD_ROUNDING 1.0001f
 #define OSD_ALWAYS    -1e9f     /* no limit to what the soft bits have to promise */
+#define OSD_LEAST_MORE 12.0f    /* what they have to promise for more than the first set of them: 20 was the least that found a message in 163 slots */
 #define INFO_STEPS       16     /* table of the information in a soft bit: steps for a log-likelihood ratio of 1 ... */
 #define INFO_SIZE       256     /*   ... and all of them                       */
 #define DECODE_FAILED    -1     /* the error correction found no codeword     */
@@ -281,6 +292,7 @@
 #define TRK_LEAST_FIRST -15.0f  /* in the first round: -8                      */
 #define TRK_LEAST_ROUNDS 5.0f   /* in the first round, for more rounds: 11     */
 #define TRK_LEAST_LAST   8.0f   /* in the last round: 15                       */
+#define TRK_LEAST_OTHERS 45.0f  /* in the first round, to try those of the decoder without the tracker, too */
 #define TRIED_TRACKER     8     /* added to the depth for failed candidates that were tried with it */
 #define TRK_TRIES         3     /* second tries, as below: at depth 2 ...      */
 #define TRK_TRIES_DEEP   10     /*   ... and at depth 3                        */
@@ -366,7 +378,7 @@
 #define FLOAT_SIGN_BIT 0x80000000u
 #define NEGH (-3.4028235e38f)   /* below every float                           */
 #define MAXDECODES      200     /* messages kept per recording                 */
-#define MAX_RESULTS     128     /* messages printed                            */
+#define MAX_RESULTS     200     /* messages printed                            */
 
 /* ==== 5  text and callsigns ================================================ */
 
@@ -795,7 +807,7 @@
 #define SPEC_RULER_TEXT_Y 8
 #define SPEC_LABEL_STEP  20
 #define SPEC_LABEL_GAP    4
-#define SPEC_LABEL_CHARS 40
+#define SPEC_LABEL_CHARS 48
 #define SPEC_LABEL_EDGE   3     /* a label is this much narrower than the picture */
 #define SPEC_NUMBER_LEN  12     /* room for a number                           */
 #define SPEC_DIM          3     /* the background of the sync curve is 1/3 as bright */

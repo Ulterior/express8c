@@ -8,7 +8,8 @@
  * change in each 1 Hz block of the spectrum is kept. A candidate that failed is
  * skipped if the changes since then, within the band it is demodulated from, add
  * up to less than 1e-8 of that band's energy (-80 dB). Most measured repeats are
- * between 1e-13 and 1e-9. */
+ * between 1e-13 and 1e-9. Beyond depth 2 every stage subtracts all signals anew and in another way, which changes
+ * every band a little, so there the limit is higher. */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +43,7 @@ void state_free(ft8_state *S) {
     for (int i = 0; i < TRIALS; i++) if (S->trial[i]) ft8_free(S->trial[i]);
 }
 void state_new_audio(ft8_state *S) {
-    S->cur = 0; S->npass = 0; S->ntried = 0; S->nclean = 0; S->diverged = 0; S->nfound = 0;
+    S->cur = 0; S->npass = 0; S->ntried = 0; S->nclean = 0; S->diverged = 0; S->nfound = 0; S->nextra = 0;
     memset(S->tried_at, -1, sizeof S->tried_at);
 }
 
@@ -58,7 +59,7 @@ const tried_t *state_find(const ft8_state *S, float f1, float xdt, int method, i
         if (t->f1 != f1 || t->xdt != xdt || !(t->what == TRY_SYNC_FAIL || (!known_bits && t->method == method))) continue;
         double moved = 0.0;                                    /* amplitudes add up at worst */
         for (int p = t->pass + 1; p < S->npass; p++) moved += sqrt(S->change[p][b1] - S->change[p][b0]);
-        if (moved*moved <= REUSE_CHANGE*(S->energy[b1] - S->energy[b0])) return t;
+        if (moved*moved <= S->reuse*(S->energy[b1] - S->energy[b0])) return t;
     }
     return NULL;
 }

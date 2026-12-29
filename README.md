@@ -29,18 +29,22 @@ On a PC nothing changes.
 [gives up early](OPTIMIZATIONS.md#giving-up-early) on candidates that cannot be decoded, as 1.4.8 did, but more carefully: in the same 1,139
 slots it finds as many messages as 1.4.9.
 
+**New in 1.6: `--extra-deep` finds 2% more in busy slots.** It takes [stations that overlap](OPTIMIZATIONS.md#overlapping-stations-together-version-16) out
+of the recording together, which uncovers weaker ones below them. In the same 1,139 slots it finds 1,163 messages more than 1.5.0 and misses 6. It
+takes about 10% longer there. Without the option nothing changes.
+
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -97,12 +101,12 @@ help the main thread.
 
 All find the same messages: 430 at depth 2 and 447 at depth 3.
 
-With `--extra-deep` all find 490 at depth 2. At depth 3 they find 501, and express8c, express8js and express8rust, which have one more
-stage there since versions 1.4.4, 1.4.0 and 1.5.0, find 502:
+With `--extra-deep` they find 490 at depth 2 and 501 at depth 3. express8js and express8rust, which have one more stage at depth 3 since versions 1.4.0
+and 1.5.0, find 502 there. express8c, with a further one since version 1.6.0, finds 491 and 503:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
-| [express8c](https://github.com/Ulterior/express8c) (C) | 112 ms | 203 ms | 66 ms | 115 ms |
+| [express8c](https://github.com/Ulterior/express8c) (C) | 126 ms | 207 ms | 74 ms | 117 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 762 ms | 1307 ms | 574 ms | 879 ms |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 313 ms | 458 ms | 176 ms | 253 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 21) | 577 ms | 914 ms | 319 ms | 476 ms |
@@ -182,7 +186,7 @@ To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-com
 and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
 
 Decoding times of version 1.1.4 on a Raspberry Pi 5. Version 1.4 finds more, see the last columns. On a PC it takes about 25% longer
-at depth 2 and 40% at depth 3; with `--extra-deep` it takes about 2.1 times as long at depth 2 and 1.7 times at depth 3:
+at depth 2 and 40% at depth 3; with `--extra-deep` it takes about 2.3 times as long at depth 2 and 1.7 times at depth 3:
 
 | Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` | Messages, 1.1.4 | Messages, 1.4 |
 |---|---|---|---|---|---|---|---|---|
@@ -294,11 +298,11 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
 | 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 40 ms | 26 ms |
 | 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 82 ms | 50 ms |
-| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 490 | 121 ms | 75 ms |
-| 3 `--extra-deep` | The same, and tries harder | 502 | 210 ms | 123 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 491 | 132 ms | 82 ms |
+| 3 `--extra-deep` | The same, and tries harder | 503 | 213 ms | 126 ms |
 
 The times are averages per recording for the whole program, including its start, on a
-machine with 2 CPU cores. The program uses about 18 MB of memory, or 21 MB with `--extra-deep`.
+machine with 2 CPU cores. The program uses about 19 MB of memory, and up to 35 MB with `--extra-deep`.
 
 After each pass the decoder subtracts the signals it found, so weaker ones
 underneath can be decoded next.
@@ -315,11 +319,12 @@ about 3 times as long. It works in these steps:
    soft decisions compare tones within groups of up to 3 symbols. Now the decoder follows the phase and strength of a signal
    through all 79 symbols.
 3. If a signal is there but does not decode, it tries more: as if another station hit some of the tones, with the noise of each tone
-   measured by itself, and 5 or 10 ms beside the best time. At depth 3 it goes up to 15 ms and 0.5 Hz beside it.
+   measured by itself, with both, and 5 or 10 ms beside the best time. At depth 3 it goes up to 15 ms and 0.5 Hz beside it.
 4. It takes the signals out once more, in a way that leaves stations only a few Hz away in place, and looks again.
 5. At depth 3 it looks at what is still left as depth 3 does without the option.
+6. It takes the signals out a last time, those that overlap together, and looks once more.
 
-In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4 found.
+In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4 and 6 found.
 
 Synthetic signals at depth 2, each decoded with and without the option:
 
@@ -333,7 +338,7 @@ Synthetic signals at depth 2, each decoded with and without the option:
 | Next to a strong signal | 66.7% | 84.0% | – |
 | Busy band | 71.2% | 79.0% | – |
 
-- In the 54 test recordings it finds 60 more messages than depth 2 and loses none. With depth 3 it finds 71 more.
+- In the 54 test recordings it finds 61 more messages than depth 2 and loses none. With depth 3 it finds 73 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
 - Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds.
 - In 1,788 slots from a KiwiSDR it adds 3,699 messages to the 38,233 of depth 3. It misses one, a false one.
@@ -362,7 +367,7 @@ are separated by a comma and a space.
 | `country` | Only with `--cty.dat`: [country of the caller](#country-of-the-caller) |
 
 - Messages come in the order they were decoded, not sorted by frequency or strength.
-- At most 128 messages are printed.
+- At most 200 messages are printed.
 - The number of threads and the CPU type do not change the output.
 
 The line `elapsed ... s wall, ... s cpu` goes to standard error, as do all error

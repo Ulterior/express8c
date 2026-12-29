@@ -526,9 +526,12 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
         }
     }
     /* three flipped bits a > b > c */
-    uint16_t head[1 << OSD_TAU], next[NPAIR+1]; uint16_t pair[NPAIR+1];
+    /* head is kept, because clearing it takes longer than most calls use it: entries up to old are from earlier calls */
+    static __thread uint16_t head[1 << OSD_TAU]; static __thread unsigned used;
+    uint16_t next[NPAIR+1], pair[NPAIR+1];
+    if (used + NPAIR > UINT16_MAX) { memset(head, 0, sizeof head); used = 0; }
+    const int old = (int)used; used += NPAIR;
     const unsigned mt = (1u << OSD_TAU) - 1; int np = 0;
-    memset(head, 0, sizeof head);
     /* weight of any 8 parity bits, to reject a triple with 11 look-ups. The exact
      * sum, in the order that gives the reference rounding, is only formed for
      * those that come within that rounding of the best */
@@ -543,16 +546,16 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
     for (int ia = 2; ia < nr; ia++) {
         for (int ic = ia-2; ic >= 0; ic--) {                   /* add the pairs whose larger bit is the previous one */
             unsigned p = pat14[ia-1] ^ pat14[ic];
-            np++; pair[np] = (uint16_t)(row[ia-1] << BYTE_BITS | row[ic]); next[np] = head[p]; head[p] = (uint16_t)np;
+            np++; pair[np] = (uint16_t)(row[ia-1] << BYTE_BITS | row[ic]); next[np] = head[p]; head[p] = (uint16_t)(old + np);
         }
         int a = row[ia];
         uint64_t ea[CODE_WORDS] = {e0[0]^g[a], e0[1]^g[NR+a], e0[2]^g[2*NR+a]};
         unsigned pat = (unsigned)PAR(ea) & mt;
         int hit[OSD_TAU+1], nhit = 0;                              /* without branches: most slots are empty */
-        for (int i = 0; i <= OSD_TAU; i++) { int q = head[pat ^ ((1u << i) >> 1)]; hit[nhit] = q; nhit += q != 0; }
-        for (int i = 0; i < nhit; i++) for (int q = hit[i]; q; q = next[q]) {
+        for (int i = 0; i <= OSD_TAU; i++) { int q = head[pat ^ ((1u << i) >> 1)]; hit[nhit] = q; nhit += q > old; }
+        for (int i = 0; i < nhit; i++) for (int q = hit[i] - old; q > 0; q = next[q] - old) {
             int b = pair[q] >> BYTE_BITS, c = pair[q] & BYTE_MASK; uint64_t e[CODE_WORDS];
-            for (int k = 0; k < CODE_WORDS; k++) e[k] = ea[k] ^ g[k*NR + b] ^ g[k*NR + c];
+            for (int k = regular; k < CODE_WORDS; k++) e[k] = ea[k] ^ g[k*NR + b] ^ g[k*NR + c];
             if (regular) {
                 uint64_t lo = PAR(e), hi = e[2] >> (LDPC_K - CODE_WORD_BITS);
                 #define LOOK(t, x, k) wt[t][(x) >> (k)*BYTE_BITS & BYTE_MASK]
@@ -562,6 +565,7 @@ KFN void KN(osd)(const float *llr, const signed char *ap, signed char *cw, int *
                 #undef LOOK
                 float about = ((q1 + q2) + (q3 + q4)) + q5 + (w[a] + w[b] + w[c]);
                 if (about > d*OSD_ROUNDING) continue;
+                e[0] = ea[0] ^ g[b] ^ g[c];
             }
             float dd = KN(wdist)(e, w, 0.0f, d);
             if (dd < d) { d = dd; memcpy(best, e, sizeof best); }

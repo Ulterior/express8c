@@ -132,6 +132,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
     int iterations[ROUND_STAGES + DEEP_STAGES + 1];   // ends with a 0
     memset(iterations, 0x0, sizeof(iterations));
+    int last = 0;                                     // the stage that subtracts overlapping stations together, if any
 
     if (params->ndepth == DEPTH_FAST) {
         // make one pass
@@ -146,12 +147,17 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         if (extra_deep) iterations[ROUND_STAGES + 1] = STAGE_FULL;
         // the tracker misses a few messages that the methods of depth 3 find
         if (extra_deep && params->ndepth >= DEPTH_DEEP) iterations[ROUND_STAGES + 2] = STAGE_FULL;
+        // the last one, after a cleaner subtraction of the stations that overlap
+        if (extra_deep) {
+            last = ROUND_STAGES + (params->ndepth >= DEPTH_DEEP ? DEEP_STAGES : DEEP_STAGES - 1) - 1;
+            iterations[last] = STAGE_FULL;
+        }
     }
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
         const int again = i >= ROUND_STAGES ? i - ROUND_STAGES + 1 : 0;   // number of the stage beyond depth 2
-        const bool track = extra_deep && again && again <= TRACK_STAGES;
+        const bool together = last && i == last, track = extra_deep && again && (again <= TRACK_STAGES || together);
         beyond_depth2 = track;
 
         ft8_decode_run(&mycallback,
@@ -174,7 +180,8 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         mycall,
         hiscall,
         again,
-        track);
+        track,
+        together);
 
     }
     merge_doubles(decodes, before, decode_context_ptr);

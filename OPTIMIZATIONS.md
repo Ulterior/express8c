@@ -2,42 +2,8 @@
 
 How the decoder was made faster, how it was checked that no signals are lost, and how it can find more.
 
-[What works, but is not built in yet](#what-works-but-is-not-built-in-yet) and [what did not work](#what-did-not-work) come first. After that the newest work comes first. The older notes describe earlier versions of the
+[What did not work](#what-did-not-work) comes first. After that the newest work comes first. The older notes describe earlier versions of the
 same routines; some of their measurements are of the HTTP server on the `api` branch, and some of the files and tools they name are gone.
-
-## What works, but is not built in yet
-
-Prototypes, measured against version 1.5.0 at depth 3 with `--extra-deep`. The last check used 285 slots from KiwiSDR receivers (40 m, one day) that no choice
-was based on. "Confirmed" are messages whose sender also appears in another of 1,139 slots; the others can be false or a station heard once.
-
-| 285 slots, 12,607 messages with 1.5.0 | Confirmed: gained, lost | Others: gained, lost | Net, 95% range | Time, mean | Slowest 1% |
-|---|---|---|---|---|---|
-| 1.5.0 | | | | 1149 ms | 2166 ms |
-| A: baseline in pieces, and both kinds of interference at once | 148, 10 | 6, 1 | 113 to 177 | 1188 ms | 2267 ms |
-| B: A, and overlapping stations subtracted together | 335, 57 | 17, 3 | 232 to 361 | 1391 ms | 2486 ms |
-| C: A, and weaker messages in the second tries | 195, 48 | 7, 4 | 116 to 184 | 1118 ms | 2096 ms |
-
-In 560 synthetic recordings with 9,407 signals A gains 5 and loses 1, B 10 and 8, C 29 and 20; false messages are 1 without and 1, 0 and 0 with them. In 3,000
-recordings of noise alone there are none with B. The 54 test recordings: A 503 and B 504 messages instead of 502, nothing lost. One of the new ones,
-`OW3KGT 9J7WAX/P RQ34`, is false.
-
-- **A noise baseline in pieces.** The baseline is one smooth curve from 200 to 4000 Hz, but a KiwiSDR lets only 300 to 2700 Hz through. The curve cannot follow
-  that step. For synthetic signals sent through such a passband the printed SNR is 4 to 6 dB too low in the middle of the band and up to 20 dB too high near its
-  ends. The baseline is used for nothing but the SNR, but a signal with few good sync symbols is rejected if its SNR is below -24 dB, and that hits
-  real ones. With straight lines between the quietest tenth of 10 parts: 24 gained and 3 lost in 95 slots, for no time. 20 parts give the better SNR
-  (1 dB off from 600 to 2600 Hz), but lose more (6), probably where a part is full of stations. In flat noise nothing changes.
-- **Both kinds of interference at once.** `try_with_interference` tries single tones that are hit, then different noise in each tone. Both together as a third
-  try: 25 gained, 2 lost in 95 slots, for 2 to 3% more time.
-- **Subtracting overlapping stations together.** Each amplitude is the output of a filter (`subtractft8.c`). Two stations closer than 50 Hz leak into each
-  other's. With all amplitudes a, at every 16th sample, `G a = b`: b is what the filter gives now, and G the filter applied to the product of two signals. 15 rounds
-  of Gauss-Seidel solve it. It replaces the first subtraction of the stages beyond depth 2. A little on the diagonal of G keeps it stable: 0.005 to 0.02 are equal, 0.1 already
-  loses more than it gains, because it makes all amplitudes too small. The prototype takes 17% longer; it was not made fast.
-- **Weaker messages in belief propagation,** multiplied by 0.8. The rounds then converge sooner, and the soft bits for `osd` differ, so other messages are found. In
-  all decoding it gains and loses the same (24 and 24 in 95 slots) and saves 6 to 8%. Only in the second tries, where the usual way has already failed, it gained
-  31 and lost 8, and in 95 other slots 27 and 14. It loses 2 of the 502 messages in the 54 recordings.
-- **A narrower band for `kiwi-sdr-skimmer`:** it searches 200 to 4000 Hz, but receives only 300 to 2700 Hz. No message was above 3000 Hz, but 3% were below 300 or above
-  2650 Hz, so the band must not end at 2700 Hz. With 200 to 3000 Hz a candidate's strength is compared with fewer empty bins, which
-  acts like a higher threshold: 10 gained, 25 lost. With the threshold 8% lower, and the baseline in pieces, it finds as much as with the wide band, and saves 9%.
 
 ## What did not work
 
@@ -78,9 +44,13 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
   in slots (40 gained, 19 lost) and less in synthetic signals (49 gained, 67 lost of 10,126).
 - **Layered `bp`,** in 8 checks at a time without a common bit: 6% slower and nothing found (27 gained, 24 lost in 95 slots). The rounds are not fewer: most candidates
   are noise, and `bp` gives up on them after a fixed number of rounds without gain.
-- **Not clearing the 32 KB table of `osd` in every call** (`head`), by counting on from call to call: 0.4%. Clearing only the places that were used: 2% slower, because
-  that is about 4,000 single writes, and clearing all of it 1,024 wide ones.
-- **Forming the first word of a triple in `osd` only after the look-ups:** 0.7%. Together with the one before 1.1%. The output is the same.
+- **Clearing only the places in the table of `osd` (`head`) that were used:** 2% slower than clearing all of it, because that is about 4,000 single writes, and the other
+  1,024 wide ones. Since 1.6.0 it is not cleared at all in most calls.
+- **Remembering how much a candidate promised** and skipping hopeless ones in the later stages: nothing, the other rules already skip them. Leaving out their second tries: 1%
+  with a limit that loses nothing.
+- **A narrower band for `kiwi-sdr-skimmer`,** which searches 200 to 4000 Hz, but receives only 300 to 2700 Hz. With 200 to 3000 Hz a candidate's strength is
+  compared with fewer empty bins, which acts like a higher threshold: 15% faster, but 4 gained and 32 lost in 95 slots. With the threshold 8% lower 8% faster, 4 gained and 19 lost.
+  With the wide band and only the candidates above 2900 Hz skipped nothing gets lost, but nothing is saved either.
 - **Testing 4 pairs at once in `osd`** with AVX2: 2.6% slower. The processor counts bits in single words just as fast.
 - **Packing the tracker's memory** (`fwd`, 97 instead of 243 KB, without sync symbols and unused levels): no difference, also without AVX2. What is not used is not
   read either. In a simulation with the cache sizes of a Raspberry Pi 5 it saves 7% of the accesses that miss the second-level cache, which should be worth 1 to 2%
@@ -127,6 +97,9 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **Adding up all tone patterns** instead of taking the best: 0.02 and 0.34 dB. The tracker brings more than all of these.
 - **Feeding what the error correction has learnt back into the soft bits of 2 and 3 symbols:** finds less than the second try, for more time.
 - **The average of the soft bits:** almost nothing.
+- **Weaker messages in belief propagation,** multiplied by 0.8. The rounds then converge sooner, and the soft bits for `osd` differ, so other messages are found. In
+  all decoding it gains and loses the same (24 and 24 in 95 slots) and saves 6 to 8%; only in the second tries it gained 202 and lost 52 in 285 slots. Used only in
+  the steps that are new in 1.6.0, where nothing old can get lost: 8 gained, 5 lost in 95 slots.
 - **The harder error correction of depth 3 also for its second tries:** 10% more time, less than 1% more signals.
 
 ### Finding more: subtraction
@@ -134,10 +107,15 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **A filter length chosen for each signal,** from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more next to
   strong ones, but in the shifted recordings it gained 12 and lost 42 messages: it takes a weak station close by for fading.
 - **Subtracting twice with the same filter,** which follows changes better: less than that.
-- **Fitting all decoded signals once more** to what is left after the subtraction: slightly worse. A [fit of all together](#what-works-but-is-not-built-in-yet) is better.
+- **Fitting all decoded signals once more** to what is left after the subtraction: slightly worse. A [fit of all together](#overlapping-stations-together-version-16) is better.
 - **Giving less weight to symbols where something is left** after that fit, as another station may be there: 42 gained, 60 lost in 71 slots.
 - **The longer filter in place of the normal one:** 33 gained, 75 lost. So it has [a stage of its own](#a-longer-filter-for-the-subtraction-nfilt_long).
 - **The longer filter only near the signals found:** hardly faster, and finds less than half as much.
+
+- **Finding the exact start of a signal right when it is found,** not at the next subtraction: saves a little, but changes what the older stages see. 2 gained, 6 lost in 46 slots.
+- **Repeating the last stage** when it has found something: 6 more messages in 141 slots (0.1%) for 5% more time.
+- **More damping in the joint fit:** 0.003 to 0.02 are equal. 0.1 already loses more than it gains, because it makes all amplitudes too small. Its filter
+  may have 2400 to 5600 samples instead of 4000, with nearly the same result.
 
 ### False messages
 
@@ -162,9 +140,12 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 
 None of them changes a message in the tests.
 
-- `gen_ft8_wrapper.c` checks `samples` instead of `*samples` after `malloc`.
-- `track_and_decode` would read `known` before it is set if belief propagation found a codeword before round 6 with more than 36 corrected bits.
-- `express8c_decode_c` prints at most 128 messages, `kiwi-sdr-skimmer` 200. The busiest slot so far had fewer than 100.
+- `gen_ft8_wrapper.c` checked `samples` instead of `*samples` after `malloc`. Corrected in 1.6.0.
+- `track_and_decode` would have read `known` before it was set if belief propagation found a codeword before round 6 with more than 36 corrected bits. Corrected in 1.6.0.
+- `express8c_decode_c` printed at most 128 messages, `kiwi-sdr-skimmer` 200. Since 1.6.0 both 200. The busiest slot so far had fewer than 100.
+- The printed SNR is wrong for a receiver with a narrow filter, because the baseline is one smooth curve from 200 to 4000 Hz, which cannot follow the step at the end of the
+  filter. For synthetic signals sent through the passband of a KiwiSDR it is 4 to 6 dB too low in the middle and up to 20 dB too high near the ends. A baseline
+  in 20 pieces would be 1 dB off from 600 to 2600 Hz. The SNR is left as it is for now.
 
 ### How far the tests go
 
@@ -172,12 +153,12 @@ None of them changes a message in the tests.
 |---|---|
 | 54 test recordings, synthetic signals | Yes |
 | 861 slots from KiwiSDR receivers | Yes, for the limits of [giving up early](#giving-up-early) |
-| 278 slots of a later run | No, for those limits. For the prototypes above partly |
-| 285 of these 1,139 slots | Not for the prototypes above |
+| 278 slots of a later run | No, for those limits. Partly for version 1.6.0 |
+| 509 of these 1,139 slots | Not for version 1.6.0 |
 
 All of these slots are from 40 m, from one afternoon and evening and only 9 receivers. Other bands, seasons and receivers are not covered.
 
-**No false message in 6,000 recordings of noise** means fewer than 0.05% of the recordings, with 95% confidence (3/6000). The error correction runs only about 45 times there, but
+**No false message in 5,000 recordings of noise** (version 1.6.0) means fewer than 0.06% of the recordings, with 95% confidence (3/5000). The error correction runs only about 45 times there, but
 9,000 times in a busy slot, where false messages are more likely.
 
 **Next to a stronger station.** Share of stations with -21 dB that are found, without fading, 384 for each value. Alone it is 98%. At -18 dB it is 97% or more everywhere, but
@@ -189,6 +170,59 @@ All of these slots are from 40 m, from one afternoon and evening and only 9 rece
 | 10 dB | 89% | 96% | 95% | 97% | 97% |
 | 20 dB | 90% | 97% | 97% | 98% | 97% |
 | 30 dB | 79% | 89% | 93% | 94% | 95% |
+
+## Overlapping stations together, version 1.6
+
+To subtract a signal, its amplitude and phase are measured with a low-pass filter over 1/3 s (`subtractft8.c`). Two stations closer than 50 Hz leak into each
+other's filter: both come out wrong, and what is left of them covers weaker ones. A busy slot has about 40 stations and 23 such pairs.
+
+**All amplitudes at once** (`subtract_together`). What the filter gives for station k is its own amplitude and a share of each of the others:
+
+    F(x c_k*) = a_k + sum over l of a_l G_kl,     G_kl = F(c_l c_k*)
+
+x is the recording, c_k the transmission of station k with amplitude 1, F the filter. G is known from the messages. So at every point of time there are as many equations as
+unknown amplitudes. 15 rounds of Gauss-Seidel solve them: each amplitude from the newest values of the others. G is smooth, so one sample in 16 and one point in 64 samples are
+enough. All of it takes about as long as subtracting the stations one by one twice.
+
+**Nothing old may get lost.** In a prototype the new subtraction replaced the old one: 352 messages gained, 60 lost in 285 slots. Every change in what is left changes what is
+found next. So the older stages stay as they were, and the new subtraction has a last stage of its own. The other two novelties below work in all stages with the tracker,
+but what only they find waits for the last stage before it is subtracted (`ft8b_result.extra`).
+
+- **Both kinds of interference at once.** `try_with_interference` tries [single tones that are hit, then different noise in each tone](#other-stations-in-the-way-try_with_interference-in-csrcft8bc).
+  If all else has failed, it now tries both together.
+- **A noise level in pieces.** A signal with few good sync symbols is rejected if its SNR is below -24 dB. The usual noise baseline is one smooth curve, which is too high near the
+  ends of a receiver's filter, and that hit real signals. Now such a signal may also pass with a second baseline, straight lines between the quiet bins of 10 parts of
+  the band (`baseline.c`). The printed SNR does not change.
+
+**Savings,** which pay for a good part of that. None of them lost a message in the tests, except the 6 below:
+
+| | Time |
+|---|---|
+| Beyond depth 2, a candidate that has failed is only tried again if its band has changed by more than 1e-4 of its energy, not 1e-8. Every stage subtracts anew and in another way, so all bands change a little. In the last stage the limit is 1e-2 | -12% |
+| The soft bits of 1, 2 and 3 symbols are not tried where the tracker's promise less than 45, and those of 1 symbol get no `osd` | -5% |
+| `osd` tries only the first of its three sets of soft bits if they promise less than 12. In 163 slots the other two never found anything below 20 | -2% |
+| The second pass of a stage does not repeat the two sets that the first one has tried on the same data | -3% |
+| `osd` counts on in its table of pairs from call to call instead of clearing it, and forms the first word of a triple only when it is needed. Same output | -1% |
+
+| Depth 3, `--extra-deep`, 1,139 busy slots | 1.5.0 | 1.6.0 |
+|---|---|---|
+| Messages | 51,231 | 52,388 |
+| New, against 1.5.0 | | 1,163 |
+| Of these with a sender that is also in another slot | | 1,123 |
+| Lost, against 1.5.0 | | 6 |
+
+In the 509 of these slots that had no part in any choice for this version, 531 are new and 5 lost.
+At least two of the new ones are false: `0S7IIU UL6UNM R 579 4754` and `A/WBMWYPAF <...> RR73`. In 600 synthetic recordings with 9,194 signals it decodes 7,571 instead of 7,561, with
+one false message in both versions. 5,000 recordings of noise gave none.
+
+| Time, 1 thread | 1.5.0 | 1.6.0 |
+|---|---|---|
+| 54 recordings, depth 2, `--extra-deep` | 112 ms | 126 ms |
+| 54 recordings, depth 3, `--extra-deep` | 203 ms | 207 ms |
+| 38 busy slots, depth 3, `--extra-deep`, whole program | 1118 ms | 1232 ms |
+| 19 busy slots, the same without AVX2 | 1857 ms | 2113 ms |
+
+Depth 1 to 3 without the option give the same output as before.
 
 ## Extra deep decoding, version 1.4
 
@@ -234,13 +268,13 @@ it, too. A filter over 0.8 s is too narrow for that, and leaves it in place.
 
 ### Results of version 1.4
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 |
 
 1.4.1 changes one thing: if the error correction returns a codeword with more than 36 errors, which is never taken for a message, what
 it has learnt goes back into the tracker, as after any other failure. Up to 1.4.0 that attempt ended there. In the 702 shifted

@@ -33,7 +33,7 @@ int gen_ft8wave(int * itone, int sample_rate, float baseband_freq_hz, float ** c
         return -1;
     }
     *samples = malloc(sizeof(float) * nwave);
-    if (NULL == samples) {
+    if (NULL == *samples) {
         free(xjunk);
         return -1;
     }
