@@ -92,7 +92,7 @@ This is what `./express8c_decode_c wavs/241002_075830.wav 2 --png=busy.png` draw
 | [express8c](https://github.com/Ulterior/express8c) (C) | 15 ms | 34 ms | 75 ms | 9 ms | 20 ms | 44 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 114 ms | 240 ms | 504 ms | 94 ms | 214 ms | 402 ms |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 45 ms | 96 ms | 175 ms | 25 ms | 54 ms | 99 ms |
-| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 73 ms | 148 ms | 297 ms | 39 ms | 81 ms | 169 ms |
+| [express8java](https://github.com/Ulterior/express8java) (Java 25, vector instructions) | 57 ms | 115 ms | 206 ms | 32 ms | 66 ms | 128 ms |
 | [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 19 ms | 43 ms | 91 ms | 11 ms | 26 ms | 53 ms |
 
 ST is 1 thread and MT4 is 4 threads, which share the 2 cores here. The times are averages per 15-second recording over the
@@ -101,15 +101,14 @@ help the main thread.
 
 All find the same messages: 430 at depth 2 and 447 at depth 3.
 
-With `--extra-deep` express8c, express8js, express8net and express8rust find 491 at depth 2 and 503 at depth 3 since version 1.6.0, express8java 490
-and 501:
+With `--extra-deep` all of them find 491 at depth 2 and 503 at depth 3 since version 1.6.0:
 
 | Project | Depth 2 ST | Depth 3 ST | Depth 2 MT4 | Depth 3 MT4 |
 |---|---|---|---|---|
 | [express8c](https://github.com/Ulterior/express8c) (C) | 126 ms | 207 ms | 74 ms | 117 ms |
 | [express8js](https://github.com/Ulterior/express8js) (JavaScript, Node.js 22) | 820 ms | 1255 ms | 640 ms | 915 ms |
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 284 ms | 423 ms | 160 ms | 232 ms |
-| [express8java](https://github.com/Ulterior/express8java) (Java 21) | 577 ms | 914 ms | 319 ms | 476 ms |
+| [express8java](https://github.com/Ulterior/express8java) (Java 25, vector instructions) | 327 ms | 488 ms | 192 ms | 292 ms |
 | [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 160 ms | 254 ms | 94 ms | 146 ms |
 
 | Program | Does |
