@@ -2,8 +2,42 @@
 
 How the decoder was made faster, how it was checked that no signals are lost, and how it can find more.
 
-[What did not work](#what-did-not-work) comes first. After that the newest work comes first. The older notes describe earlier versions of the
+[What works, but is not built in yet](#what-works-but-is-not-built-in-yet) and [what did not work](#what-did-not-work) come first. After that the newest work comes first. The older notes describe earlier versions of the
 same routines; some of their measurements are of the HTTP server on the `api` branch, and some of the files and tools they name are gone.
+
+## What works, but is not built in yet
+
+Prototypes, measured against version 1.5.0 at depth 3 with `--extra-deep`. The last check used 285 slots from KiwiSDR receivers (40 m, one day) that no choice
+was based on. "Confirmed" are messages whose sender also appears in another of 1,139 slots; the others can be false or a station heard once.
+
+| 285 slots, 12,607 messages with 1.5.0 | Confirmed: gained, lost | Others: gained, lost | Net, 95% range | Time, mean | Slowest 1% |
+|---|---|---|---|---|---|
+| 1.5.0 | | | | 1149 ms | 2166 ms |
+| A: baseline in pieces, and both kinds of interference at once | 148, 10 | 6, 1 | 113 to 177 | 1188 ms | 2267 ms |
+| B: A, and overlapping stations subtracted together | 335, 57 | 17, 3 | 232 to 361 | 1391 ms | 2486 ms |
+| C: A, and weaker messages in the second tries | 195, 48 | 7, 4 | 116 to 184 | 1118 ms | 2096 ms |
+
+In 560 synthetic recordings with 9,407 signals A gains 5 and loses 1, B 10 and 8, C 29 and 20; false messages are 1 without and 1, 0 and 0 with them. In 3,000
+recordings of noise alone there are none with B. The 54 test recordings: A 503 and B 504 messages instead of 502, nothing lost. One of the new ones,
+`OW3KGT 9J7WAX/P RQ34`, is false.
+
+- **A noise baseline in pieces.** The baseline is one smooth curve from 200 to 4000 Hz, but a KiwiSDR lets only 300 to 2700 Hz through. The curve cannot follow
+  that step. For synthetic signals sent through such a passband the printed SNR is 4 to 6 dB too low in the middle of the band and up to 20 dB too high near its
+  ends. The baseline is used for nothing but the SNR, but a signal with few good sync symbols is rejected if its SNR is below -24 dB, and that hits
+  real ones. With straight lines between the quietest tenth of 10 parts: 24 gained and 3 lost in 95 slots, for no time. 20 parts give the better SNR
+  (1 dB off from 600 to 2600 Hz), but lose more (6), probably where a part is full of stations. In flat noise nothing changes.
+- **Both kinds of interference at once.** `try_with_interference` tries single tones that are hit, then different noise in each tone. Both together as a third
+  try: 25 gained, 2 lost in 95 slots, for 2 to 3% more time.
+- **Subtracting overlapping stations together.** Each amplitude is the output of a filter (`subtractft8.c`). Two stations closer than 50 Hz leak into each
+  other's. With all amplitudes a, at every 16th sample, `G a = b`: b is what the filter gives now, and G the filter applied to the product of two signals. 15 rounds
+  of Gauss-Seidel solve it. It replaces the first subtraction of the stages beyond depth 2. A little on the diagonal of G keeps it stable: 0.005 to 0.02 are equal, 0.1 already
+  loses more than it gains, because it makes all amplitudes too small. The prototype takes 17% longer; it was not made fast.
+- **Weaker messages in belief propagation,** multiplied by 0.8. The rounds then converge sooner, and the soft bits for `osd` differ, so other messages are found. In
+  all decoding it gains and loses the same (24 and 24 in 95 slots) and saves 6 to 8%. Only in the second tries, where the usual way has already failed, it gained
+  31 and lost 8, and in 95 other slots 27 and 14. It loses 2 of the 502 messages in the 54 recordings.
+- **A narrower band for `kiwi-sdr-skimmer`:** it searches 200 to 4000 Hz, but receives only 300 to 2700 Hz. No message was above 3000 Hz, but 3% were below 300 or above
+  2650 Hz, so the band must not end at 2700 Hz. With 200 to 3000 Hz a candidate's strength is compared with fewer empty bins, which
+  acts like a higher threshold: 10 gained, 25 lost. With the threshold 8% lower, and the baseline in pieces, it finds as much as with the wide band, and saves 9%.
 
 ## What did not work
 
@@ -40,6 +74,16 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
   with 81 recordings, which was too few: they lost 5 real messages in 1,139 slots. Any limit for the soft bits of 1, 2 or 3 symbols that saves
   time loses messages, so they have none. No further rounds of the tracker after a poor first one, but one that still gets `osd`: 0.7%.
 - **Counting the failed checks in `bp` without a loop:** no measurable gain.
+- **Min-sum in `bp`** in place of the exact rule (times 0.7): 10 to 16% slower with AVX2, not faster, because it needs about twice as many rounds. It finds a little more
+  in slots (40 gained, 19 lost) and less in synthetic signals (49 gained, 67 lost of 10,126).
+- **Layered `bp`,** in 8 checks at a time without a common bit: 6% slower and nothing found (27 gained, 24 lost in 95 slots). The rounds are not fewer: most candidates
+  are noise, and `bp` gives up on them after a fixed number of rounds without gain.
+- **Not clearing the 32 KB table of `osd` in every call** (`head`), by counting on from call to call: 0.4%. Clearing only the places that were used: 2% slower, because
+  that is about 4,000 single writes, and clearing all of it 1,024 wide ones.
+- **Forming the first word of a triple in `osd` only after the look-ups:** 0.7%. Together with the one before 1.1%. The output is the same.
+- **Testing 4 pairs at once in `osd`** with AVX2: 2.6% slower. The processor counts bits in single words just as fast.
+- **Packing the tracker's memory** (`fwd`, 97 instead of 243 KB, without sync symbols and unused levels): no difference, also without AVX2. What is not used is not
+  read either.
 - **Keeping the sums over the tones and the run of the first model** in the tracker for its next call: 0.7%.
 - **Sliding windows instead of lane permutations** in the tracker (`wander`): no faster, probably because the processor has to wait for values
   that were just written.
@@ -59,12 +103,20 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **An exact model of a fading gain:** much slower, not better.
 - **Measuring the noise of each tone again** with what the error correction has learnt: nothing.
 - **A third round of feedback** from the error correction: nothing.
+- **Taking out a frequency drift** of 0.5 to 3 Hz before the tracker, in up to 8 tries for a signal that does not decode: 7 more messages in 48 slots (0.3%), nothing lost,
+  but 53% more time. With the 2 most promising ones, by the power of the sync symbols: 2 more for 16%. In synthetic signals with up to 2 Hz of drift 12 more of 720.
+  A fit to the phases of the sync symbols cannot work: the three groups are 5.76 s apart, so 0.17 Hz is already a whole turn between them.
 
 ### Finding more: search and soft bits
 
 - **A lower threshold for candidates,** 1.1 instead of 1.3: 1 more message in the 54 recordings, 3 more in 149 slots, 11 more in 240 synthetic
   recordings, nothing lost. It takes 16% longer, so it is left out. It also shows how little a better search could bring.
 - **A third start time for each frequency:** 0.2% more, 3 to 8% longer.
+- **The usual strength of a candidate in pieces of the band** instead of one value for all: 16% faster, but 4 gained and 30 lost. The strength is already measured against
+  the neighbouring tones.
+- **Letting the last stage try again what only the tracker has rejected.** Such candidates are recorded as if they had no sync symbols (`TRY_SYNC_FAIL`), so the last stage
+  without the tracker skips them if nothing has changed near them. That is not what was meant, but it makes no difference in 71 slots and 600 synthetic
+  recordings: the last stage subtracts with another filter, so nearly everything has changed.
 - **What WSJT-X 3.0.2 does,** at depth 2 without the tracker, in noise and with 0.5 Hz fading: together 0.19 and 0.35 dB. That is a squared
   metric after the first pass (0.05 and 0.20), a fifth set of soft bits, the strongest of the others (0.08 and 0.11), more attempts of the
   second stage of the error correction (0.09 and 0.06), and a wider time search (nothing).
@@ -78,9 +130,18 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **A filter length chosen for each signal,** from 0.1 to 0.7 s, by the least expected error. In synthetic signals it finds 6% more next to
   strong ones, but in the shifted recordings it gained 12 and lost 42 messages: it takes a weak station close by for fading.
 - **Subtracting twice with the same filter,** which follows changes better: less than that.
-- **Fitting all decoded signals once more** to what is left after the subtraction: slightly worse.
+- **Fitting all decoded signals once more** to what is left after the subtraction: slightly worse. A [fit of all together](#what-works-but-is-not-built-in-yet) is better.
+- **Giving less weight to symbols where something is left** after that fit, as another station may be there: 42 gained, 60 lost in 71 slots.
 - **The longer filter in place of the normal one:** 33 gained, 75 lost. So it has [a stage of its own](#a-longer-filter-for-the-subtraction-nfilt_long).
 - **The longer filter only near the signals found:** hardly faster, and finds less than half as much.
+
+### False messages
+
+- **A limit that depends on the number of attempts.** The check of a message is already a test of its likelihood against that of a random one (`believable` in
+  `ft8b.c`). 6,200 attempts instead of 100 would raise the limit by ln 62, about 4. But false messages do not lie just above the limit: in 142 slots all 14 checked
+  messages of rare kinds that lie below 5 are false, while ordinary ones are real at every level.
+- **A looser limit for ordinary messages.** The check costs some real ones: in 142 slots with 6,415 messages about 11 that never appear, whose evidence is spoilt by another
+  station on top. With 40 instead of 10 (`TRK_CHECK_SLACK`) 285 slots gain 20 confirmed messages and lose 1, but also get 3 false ones. So it stays.
 
 ### Known, and on purpose
 
@@ -89,10 +150,41 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 
 ### Not tried yet
 
-- Subtracting overlapping stations together, with one fit for all of them.
-- "Layered" belief propagation, or min-sum in its place.
 - Choosing codewords by their checksum in `osd`. It would probably bring more false messages.
-- A noise baseline in pieces, for receivers with notches.
+- Weighing several triples at once in `osd` with SIMD. The 11 look-ups of each one would need slow gather instructions.
+- Limits of the check for VHF contests, where the "rare" messages are normal.
+
+### Small errors that were found
+
+None of them changes a message in the tests.
+
+- `gen_ft8_wrapper.c` checks `samples` instead of `*samples` after `malloc`.
+- `track_and_decode` would read `known` before it is set if belief propagation found a codeword before round 6 with more than 36 corrected bits.
+- `express8c_decode_c` prints at most 128 messages, `kiwi-sdr-skimmer` 200. The busiest slot so far had fewer than 100.
+
+### How far the tests go
+
+| Data | Used for choosing settings? |
+|---|---|
+| 54 test recordings, synthetic signals | Yes |
+| 861 slots from KiwiSDR receivers | Yes, for the limits of [giving up early](#giving-up-early) |
+| 278 slots of a later run | No, for those limits. For the prototypes above partly |
+| 285 of these 1,139 slots | Not for the prototypes above |
+
+All of these slots are from 40 m, from one afternoon and evening and only 9 receivers. Other bands, seasons and receivers are not covered.
+
+**No false message in 6,000 recordings of noise** means fewer than 0.05% of the recordings, with 95% confidence (3/6000). The error correction runs only about 45 times there, but
+9,000 times in a busy slot, where false messages are more likely.
+
+**Next to a stronger station.** Share of stations with -21 dB that are found, without fading, 384 for each value. Alone it is 98%. At -18 dB it is 97% or more everywhere, but
+92% at 3 Hz with equal strength:
+
+| Stronger by | 3 Hz away | 5 Hz | 8 Hz | 12 Hz | 25 Hz |
+|---|---|---|---|---|---|
+| 0 dB | 61% | 74% | 85% | 90% | 96% |
+| 10 dB | 89% | 96% | 95% | 97% | 97% |
+| 20 dB | 90% | 97% | 97% | 98% | 97% |
+| 30 dB | 79% | 89% | 93% | 94% | 95% |
 
 ## Extra deep decoding, version 1.4
 
