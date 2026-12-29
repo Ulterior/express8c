@@ -83,7 +83,11 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **Forming the first word of a triple in `osd` only after the look-ups:** 0.7%. Together with the one before 1.1%. The output is the same.
 - **Testing 4 pairs at once in `osd`** with AVX2: 2.6% slower. The processor counts bits in single words just as fast.
 - **Packing the tracker's memory** (`fwd`, 97 instead of 243 KB, without sync symbols and unused levels): no difference, also without AVX2. What is not used is not
-  read either.
+  read either. In a simulation with the cache sizes of a Raspberry Pi 5 it saves 7% of the accesses that miss the second-level cache, which should be worth 1 to 2%
+  of the time at most.
+- **One model of the tracker at a time,** forward and at once backward, in 11 KB of memory: 1 to 2% slower, because models that later turn out to be unlikely have made
+  the way back for nothing. With the Raspberry Pi's cache sizes it saves few more misses than packing, for 2% more instructions.
+- **No sums over the tones for groups of models that are out already:** 0.2%.
 - **Keeping the sums over the tones and the run of the first model** in the tracker for its next call: 0.7%.
 - **Sliding windows instead of lane permutations** in the tracker (`wander`): no faster, probably because the processor has to wait for values
   that were just written.
@@ -115,8 +119,8 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **The usual strength of a candidate in pieces of the band** instead of one value for all: 16% faster, but 4 gained and 30 lost. The strength is already measured against
   the neighbouring tones.
 - **Letting the last stage try again what only the tracker has rejected.** Such candidates are recorded as if they had no sync symbols (`TRY_SYNC_FAIL`), so the last stage
-  without the tracker skips them if nothing has changed near them. That is not what was meant, but it makes no difference in 71 slots and 600 synthetic
-  recordings: the last stage subtracts with another filter, so nearly everything has changed.
+  without the tracker skips them if nothing has changed near them. That is not what was meant, but trying them again changes no message in 166 slots, 720
+  synthetic recordings and the 54 test recordings. It takes no more time in busy slots, where nearly everything has changed anyway, and 3 to 9% more in quiet ones.
 - **What WSJT-X 3.0.2 does,** at depth 2 without the tracker, in noise and with 0.5 Hz fading: together 0.19 and 0.35 dB. That is a squared
   metric after the first pass (0.05 and 0.20), a fifth set of soft bits, the strongest of the others (0.08 and 0.11), more attempts of the
   second stage of the error correction (0.09 and 0.06), and a wider time search (nothing).
