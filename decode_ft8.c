@@ -5,6 +5,7 @@
  * messages.
  */
 #include <stdbool.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -13,7 +14,10 @@
 #include "ft8_core.h"
 #include "decode_ft8.h"
 
-extern void *ctx_fd_allmessages(void*), *ctx_fd_itone_save(void*);
+#include "csrc/memory.h"
+
+extern void *ctx_fd_allmessages(void*), *ctx_fd_itone_save(void*), *ctx_fd_f1_save(void*), *ctx_fd_xdt_save(void*);
+extern void unpack77_w(char *c77, int nrx, char *msg, int *success, void *ctx);
 
 static __thread decodeArray* decodes;
 static __thread void* decode_context;
@@ -54,6 +58,23 @@ static void merge_doubles(decodeArray *out, size_t before, void *context) {
     out->cnt = before + kept;
 }
 
+// The last step, with a memory: messages that are expected from the slots before
+static void find_expected(const decodeParamsFT8 *params, decodeArray *out, void *context) {
+    static __thread expected_t found[MAXDECODES];
+    ft8_state *state = ctx_state(context);
+    const int n = memory_slot(params->memory, state, context, params->slot, params->nfa, params->nfb, params->nfqso, state->nfound,
+                              ctx_fd_itone_save(context), ctx_fd_f1_save(context), ctx_fd_xdt_save(context), found, MAXDECODES);
+    for (int i = 0; i < n && out->cnt < out->len; i++) {
+        expected_t *e = &found[i];
+        decodeResult v = {.sync = e->clear, .snr = (int)lrintf(e->xsnr), .dr = e->xdt - NOMINAL_START, .freq = e->f1, .qual = e->match, .expected = true};
+        char text[MSGLEN]; int success;
+        unpack77_w(e->c77, 1, text, &success, context);
+        if (params->emedelay != 0.0f) v.dr += EME_DELAY;
+        set_text(&v, text, MSGLEN);
+        out->results[out->cnt++] = v;
+    }
+}
+
 static void mycallback(
 void* self,
     float* sync,
@@ -75,6 +96,7 @@ void* self,
     v.nap = *nap;
     v.qual = *qual;
     v.extra_deep = beyond_depth2;
+    v.expected = false;
 
     // append into the results if there is more space
     if (decodes->cnt < decodes->len) {
@@ -185,6 +207,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
 
     }
     merge_doubles(decodes, before, decode_context_ptr);
+    if (params->memory) find_expected(params, decodes, decode_context_ptr);
     decodes = NULL; // clear thread local variable
 
     return 0;

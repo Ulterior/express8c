@@ -28,6 +28,6 @@ static void json_caller(FILE *f, const char *message, const cty *table) {
 void json_message(FILE *f, const decodeResult *r, const cty *table) {
     fputs("\"message\": ", f);
     json_string(f, r->decoded);
-    fprintf(f, JSON_ROW, r->snr, r->dr, r->freq, r->sync, r->qual, r->extra_deep ? "true" : "false");
+    fprintf(f, JSON_ROW, r->snr, r->dr, r->freq, r->sync, r->qual, r->extra_deep ? "true" : "false", r->expected ? "true" : "false");
     if (table) json_caller(f, r->decoded, table);
 }

@@ -4,7 +4,8 @@
  *   kiwi-sdr-skimmer <band or frequency in kHz> [address] [options]
  *
  * The main thread looks after the network. A second thread decodes, and keeps one decode context for all slots,
- * so that callsigns heard earlier are known later. Messages go to stdout, everything else to stderr, and all of it with
+ * so that callsigns heard earlier are known later. With --extra-deep it also keeps a memory of the last slots, for messages that are
+ * expected (csrc/memory.c). Messages go to stdout, everything else to stderr, and all of it with
  * more details to the file of --output. */
 #ifdef _WIN32               /* first, because it uses some names of ft8_constants.h itself */
 #define WIN32_LEAN_AND_MEAN
@@ -38,6 +39,7 @@ static struct {
     int depth; bool extra_deep, json; double freq_khz; cty *countries; const char *save_dir;
     bool next;                         /* Enter was pressed */
     char late_from[KIWI_LABEL_LEN]; double late_s; bool late_new;      /* what decoder() found out about the delay */
+    ft8_memory *memory;                /* with --extra-deep: what this receiver has heard */
     char quiet[KIWI_LABEL_LEN];        /* decoder() found nothing from this receiver for a while, or empty */
 } D = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .depth = KIWI_DEPTH_DEFAULT};
 
@@ -70,7 +72,7 @@ static void tell_delay(const char from[KIWI_LABEL_LEN], double late_s) {
 static void find_delay(const kiwi_slot *slot, const decodeArray *found) {
     static char from[KIWI_LABEL_LEN]; static double late[KIWI_DELAY_KEEP]; static size_t n; static int empty;
     if (strcmp(from, slot->receiver)) { memcpy(from, slot->receiver, sizeof from); n = 0; empty = 0; }
-    for (size_t i = 0; i < found->cnt; i++) late[n++ % KIWI_DELAY_KEEP] = slot->delay_s + found->results[i].dr;
+    for (size_t i = 0; i < found->cnt; i++) if (!found->results[i].expected) late[n++ % KIWI_DELAY_KEEP] = slot->delay_s + found->results[i].dr;
     empty = found->cnt ? 0 : empty + 1;
     if (n < KIWI_DELAY_MESSAGES) {
         if (empty < KIWI_DELAY_EMPTY) return;
@@ -102,6 +104,9 @@ static void find_quiet(const kiwi_slot *slot, size_t messages) {
     pthread_mutex_unlock(&D.lock);
 }
 
+/* after the SNR: how was this message found? */
+static const char *mark(const decodeResult *r) { return r->expected ? EXPECTED_MARK : r->extra_deep ? EXTRA_DEEP_MARK : ""; }
+
 static void print_json(const kiwi_slot *slot, const struct tm *utc, const decodeResult *r) {
     char time[KIWI_JSON_TIME_LEN];
     strftime(time, sizeof time, KIWI_JSON_TIME, utc);
@@ -124,7 +129,7 @@ static void log_slot(const job *j, const decodeArray *out, double took) {
     for (size_t i = 0; i < out->cnt; i++) {
         const decodeResult *r = &out->results[i];
         const char *country = D.countries ? sender_country(D.countries, r->decoded) : "";
-        log_line(start, KIWI_LOG_MESSAGE, KIWI_LOG_ROW, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq, r->sync, r->qual,
+        log_line(start, KIWI_LOG_MESSAGE, KIWI_LOG_ROW, r->snr, mark(r), r->dr, r->freq, r->sync, r->qual,
                  r->decoded, country[0] ? " | " : "", country);
     }
     log_flush();
@@ -138,6 +143,10 @@ static void decode(job *j) {
     p.audio_samples = j->samples;
     p.ndepth = D.depth; p.extra_deep = D.extra_deep;
     p.nfa = BAND_LOW; p.nfb = BAND_HIGH;
+    static char from[KIWI_LABEL_LEN]; static double delay;     /* the memory is for one receiver, and for times that stay the same */
+    if (D.memory && (strcmp(from, j->info.receiver) || fabs(delay - j->info.delay_s) > KIWI_DELAY_STEP/2)) ft8_memory_clear(D.memory);
+    memcpy(from, j->info.receiver, sizeof from); delay = j->info.delay_s;
+    p.memory = D.memory; p.slot = (long)(j->info.utc/SLOT_SECONDS);
 
     const time_t start = (time_t)j->info.utc;
     const struct tm utc = utc_time(start);
@@ -152,7 +161,7 @@ static void decode(job *j) {
         const decodeResult *r = &found[i];
         if (D.json) { print_json(&j->info, &utc, r); continue; }
         const char *country = D.countries ? sender_country(D.countries, r->decoded) : "";
-        printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, r->snr, r->extra_deep ? EXTRA_DEEP_MARK : "", r->dr, r->freq);
+        printf(KIWI_ROW, utc.tm_hour, utc.tm_min, utc.tm_sec, r->snr, mark(r), r->dr, r->freq);
         if (country[0]) printf(KIWI_MESSAGE_COUNTRY, r->decoded, country);
         else printf(KIWI_MESSAGE, r->decoded);
     }
@@ -169,6 +178,7 @@ static void *decoder(void *arg) {
     (void)arg;
     new_decode_context(&ctx, &unused);
     decode_context_set_for_thread(ctx);
+    if (D.extra_deep) D.memory = ft8_memory_new();
     pthread_mutex_lock(&D.lock);
     for (;;) {
         while (!D.count && !D.stop) pthread_cond_wait(&D.changed, &D.lock);
@@ -180,6 +190,7 @@ static void *decoder(void *arg) {
         pthread_mutex_lock(&D.lock);
     }
     pthread_mutex_unlock(&D.lock);
+    ft8_memory_free(D.memory);
     destroy_decode_context(&ctx);
     return NULL;
 }
@@ -249,7 +260,8 @@ static int usage(FILE *f, const char *prog, int status) {
     for (int i = 0; i < BANDS; i++) fprintf(f, "%s%s %.0f", i == 0 ? " " : i == BANDS/2 ? ",\n         " : ", ", bands[i].name, bands[i].khz);
     fprintf(f, "\n\n"
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
-        "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR\n"
+        "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR.\n"
+        "                   Also look for messages that are expected from the last slots; those have a " EXPECTED_MARK "\n"
         "  " OPT_JSON "           print each message as a JSON object\n"
         "  " OPT_CTY "[=FILE] add the country of the caller; with " OPT_JSON " also its zones and position\n"
         "  " KIWI_OPT_LIST " FILE      another list of receivers, one address per line\n"

@@ -19,6 +19,10 @@ typedef struct {
 } ft8b_result;
 void ft8b_prepare(const ft8b_env *E);
 void ft8b(const ft8b_env *E, float f1, float xdt, noise_t noise, int again, ft8b_result *R);   /* again: the tracker of depth 2 has failed with it */
+/* the band around f0 at 200 samples/s, NP2 of them, see ft8b.c; the SNR in dB from the power of signal and noise */
+void downsample(const ft8_state *S, float f0, float *re, float *im);
+float snr_db(float ratio);
+float baseline_at(const float *sbase, float f);         /* the noise there, from the baseline of sync8 */
 /* is a-priori information tried at this stage? */
 static inline int ft8b_known_bits(const ft8b_env *E) { return E->nzhsym >= STAGE_FULL && (E->lapon || E->ncontest == CONTEST_HOUND); }
 #endif

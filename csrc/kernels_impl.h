@@ -253,6 +253,18 @@ KIN void KN(normalize)(float *b) {                             /* b[0..N): scale
     v8f sf = SET8(LLR_SCALE), s = SET8(sig);
     for (int i = 0; i < NBIT_PAD; i += LANES) ST8(b + i, sf*(LD8(b + i)/s));
 }
+KFN void KN(tone_amplitudes)(const float *re, const float *im, int i0, float noise, float (*xr)[NTONES], float (*xi)[NTONES]) {
+    for (int k = 0; k < NSYMBOLS; k++) {
+        const int i1 = i0 + k*NSPS2; float p[NTONES], sum = 0.0f;
+        if (i1 < 0 || i1 + NSPS2 > NP2) { for (int t = 0; t < NTONES; t++) xr[k][t] = xi[k][t] = 0.0f; continue; }
+        KN(dft32)(re + i1, im + i1, xr[k], xi[k]);
+        for (int t = 0; t < NTONES; t++) { p[t] = xr[k][t]*xr[k][t] + xi[k][t]*xi[k][t]; sum += p[t]; }
+        for (int t = 0; t < NTONES; t++) {
+            const float level = (sum - p[t])*(0.5f/(NTONES-1)) + 0.5f*noise, scale = level > 0.0f ? 1.0f/sqrtf(level) : 0.0f;
+            xr[k][t] *= scale; xi[k][t] *= scale;
+        }
+    }
+}
 KFN void KN(demod)(const float *re, const float *im, int i0, demod_t *d) {
     static const int icos7[NCOSTAS] = COSTAS_ARRAY, gray[NTONES] = GRAY_MAP;
     float (*xr)[NTONES] = d->xr, (*xi)[NTONES] = d->xi;
@@ -685,7 +697,7 @@ KFN void KN(zoom)(const float *x, const float *taps, float *out, int n) {
 #include "track_impl.h"
 
 static const ft8_kernels KN(kernels) = {
-    KN(real_power), KN(real_band), KN(band_change), KN(sync_bins), KN(sync_power), KN(demod),
+    KN(real_power), KN(real_band), KN(band_change), KN(sync_bins), KN(sync_power), KN(demod), KN(tone_amplitudes),
     KN(bp), KN(osd), KN(tx_symbol), KN(sub_sums), KN(sub_amplitude), KN(sub_apply), KN(zoom),
     KN(track_quick), KN(track_prepare), KN(track)
 };

@@ -40,6 +40,9 @@ typedef struct {
     float (*sync_power)(const float *re, const float *im, int i0, int f);
     /* fills *d; stops after the 21 sync symbols if nsync <= 6 */
     void (*demod)(const float *re, const float *im, int i0, demod_t *d);
+    /* amplitudes of the tones 0..7 of all symbols, each divided by the noise: the mean of half the power of the other tones and
+     * half of noise. 0 outside the recording */
+    void (*tone_amplitudes)(const float *re, const float *im, int i0, float noise, float (*xr)[NTONES], float (*xi)[NTONES]);
     /* belief propagation; 1 = valid codeword found. saves the first nsave LLR sums, and the
      * LLRs of round BP_LEARNT unless learnt is NULL */
     int  (*bp)(const float *llr, const signed char *ap, int nsave, float zsave[][NBIT_PAD], signed char *cw, float *learnt, int *fewest);

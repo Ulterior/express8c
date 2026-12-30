@@ -357,6 +357,7 @@ static void unpack77(void*ctx,const char*c77,int nrx,char*msg,int*success){
     u=unpack28(ctx,n28a,call_1);
     if(nrx==1&&*myset&&*hmy22==(n28a-NTOKENS)){blank(call_1,CALL13LEN);int L=lentrim(mycall13,CALL13LEN);call_1[0]='<';for(int i=0;i<L;i++)call_1[1+i]=mycall13[i];call_1[1+L]='>';u=1;}
     if(!u)*success=0;u=unpack28(ctx,n28b,call_2);if(!u)*success=0;
+    if(nrx==1&&n28b<NTOKENS)*success=0;                       /* CQ, DE or QRZ where the sender should be */
     if(!memcmp(call_1,WORD_CQ_MOD,STR_LEN(WORD_CQ_MOD)))call_1[2]=' ';
     if(fidx(call_1,CALL13LEN,"<",1)<=0){int i=fidx(call_1,CALL13LEN," ",1);if(i>MIN_CALL_LEN&&ipa==1&&i3==I3_STANDARD){call_1[i-1]='/';call_1[i]='R';}if(i>MIN_CALL_LEN&&ipa==1&&i3==I3_STANDARD_P){call_1[i-1]='/';call_1[i]='P';}if(i>MIN_CALL_LEN)add_call_to_recent(ctx,call_1);}
     if(fidx(call_2,CALL13LEN,"<",1)<=0){int i=fidx(call_2,CALL13LEN," ",1);if(i>MIN_CALL_LEN&&ipb==1&&i3==I3_STANDARD){call_2[i-1]='/';call_2[i]='R';}if(i>MIN_CALL_LEN&&ipb==1&&i3==I3_STANDARD_P){call_2[i-1]='/';call_2[i]='P';}if(i>MIN_CALL_LEN)add_call_to_recent(ctx,call_2);}
@@ -368,7 +369,7 @@ static void unpack77(void*ctx,const char*c77,int nrx,char*msg,int*success){
       if(!memcmp(msg,WORD_CQ_SP,STR_LEN(WORD_CQ_SP))&&irpt>=REPORT_RRR)*success=0;}}
   else if(i3==I3_RTTY){int p=0;int itu=(int)rb(c77,&p,1),n28a=(int)rb(c77,&p,CALL_BITS),n28b=(int)rb(c77,&p,CALL_BITS),ir=(int)rb(c77,&p,1),irpt=(int)rb(c77,&p,RTTY_REPORT_BITS),nexch=(int)rb(c77,&p,RTTY_EXCH_BITS);
     char cr3[RTTY_REPORT_LEN];cr3[0]='5';cr3[1]='0'+(irpt+RTTY_REPORT_FIRST);cr3[2]='9';int imult=0,nserial=0;if(nexch>RTTY_STATE_BASE)imult=nexch-RTTY_STATE_BASE;if(nexch<RTTY_STATE_BASE)nserial=nexch;
-    u=unpack28(ctx,n28a,call_1);if(!u)*success=0;u=unpack28(ctx,n28b,call_2);if(!u)*success=0;int L1=lentrim(call_1,CALL13LEN),L2=lentrim(call_2,CALL13LEN);int k=0;blank(msg,MSGLEN);
+    u=unpack28(ctx,n28a,call_1);if(!u)*success=0;u=unpack28(ctx,n28b,call_2);if(!u||(nrx==1&&n28b<NTOKENS))*success=0;int L1=lentrim(call_1,CALL13LEN),L2=lentrim(call_2,CALL13LEN);int k=0;blank(msg,MSGLEN);
     if(itu==1){memcpy(&msg[k],WORD_TU " ",STR_LEN(WORD_TU " "));k+=STR_LEN(WORD_TU " ");}for(int i=0;i<L1;i++)msg[k++]=call_1[i];msg[k++]=' ';for(int i=0;i<L2;i++)msg[k++]=call_2[i];msg[k++]=' ';if(ir==1){msg[k++]='R';msg[k++]=' ';}
     if(imult>=1&&imult<=RTTY_STATES){for(int i=0;i<RTTY_REPORT_LEN;i++)msg[k++]=cr3[i];msg[k++]=' ';for(int i=0;i<AREA_LEN&&CMULT[imult-1][i]!=' ';i++)msg[k++]=CMULT[imult-1][i];}
     else if(nserial>=1&&nserial<=RTTY_STATE_BASE-1){for(int i=0;i<RTTY_REPORT_LEN;i++)msg[k++]=cr3[i];msg[k++]=' ';char cs[RTTY_SERIAL_LEN];digits4(cs,nserial);for(int i=0;i<RTTY_SERIAL_LEN;i++)msg[k++]=cs[i];}}

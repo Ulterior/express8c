@@ -39,7 +39,7 @@ extern void *ctx_fd_itone_save(void*),*ctx_fd_f1_save(void*),*ctx_fd_lsubtracted
 typedef void (*cbt)(void*,float*,int*,float*,float*,char*,int*,float*,size_t);
 
 typedef struct { const ft8b_env *E; const float *cand, *sbase, *parts; ft8b_result *R; const int *todo; const char *again; } pass_t;
-static float baseline_at(const float *sbase, float f) {
+float baseline_at(const float *sbase, float f) {
     return powf(DB_PER_BEL, BEL_PER_DB*(sbase[(int)floorf(f/FT8_DF + 0.5f) - 1] - BASE_REF_DB));
 }
 static void candidate_task(void *arg, int t) {

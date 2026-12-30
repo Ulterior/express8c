@@ -34,7 +34,7 @@ void ft8b_prepare(const ft8b_env *E) {
 /* Cut the band f0-1.5 .. f0+8.5 tones out of the spectrum of the recording, move
  * f0 to zero and transform back: 2812 complex samples at 200 S/s, split into re
  * and im. */
-static void downsample(const ft8_state *S, float f0, float *re, float *im) {
+void downsample(const ft8_state *S, float f0, float *re, float *im) {
     ALIGNED_FFT(c, 2*NFFT_DS); ALIGNED_FFT(out, 2*NFFT_DS);
     const float df = (float)FT8_FS/DS_NFFT1, baud = FT8_BAUD, *xr = S->xr[S->cur], *xi = S->xi[S->cur], *taper = ft8_tab.taper;
     int i0 = (int)floorf(f0/df + 0.5f), it = (int)floorf((f0 + BAND_ABOVE*baud)/df + 0.5f), ib = (int)floorf((f0 - BAND_BELOW*baud)/df + 0.5f);
@@ -204,7 +204,7 @@ static int rare_kind(const signed char *cw, int i3, int n3) {
 }
 
 /* from the power of signal and noise as a multiple of the noise's */
-static float snr_db(float ratio) {
+float snr_db(float ratio) {
     return DB_PER_BEL*log10f(ratio - 1.0f > SNR_RATIO_MIN ? ratio - 1.0f : SNR_RATIO_FLOOR) - SNR_BANDWIDTH_DB;
 }
 

@@ -119,14 +119,17 @@ static bool is_no_prefix(const char *text) {
     return false;
 }
 
-/* the part of a callsign that tells the country: LY1H/P -> LY1H, KH6/LY1H -> KH6 */
-static void country_part(const char *callsign, char *part) {
+/* the part of a callsign that tells the country: LY1H/P -> LY1H, KH6/LY1H -> KH6. other: the rest of it, for the case that the first
+ * one is no prefix after all: W1MA/1MA -> 1MA, other W1MA. Empty if it says nothing about the country. */
+static void country_part(const char *callsign, char *part, char *other) {
     snprintf(part, CTY_CALL_LEN, "%s", callsign);
+    other[0] = '\0';
     char *slash = strchr(part, '/');
     if (!slash) return;
     *slash = '\0';
-    const char *right = slash + 1;
-    if (strlen(right) < strlen(part) && !is_no_prefix(right)) memmove(part, right, strlen(right) + 1);
+    if (is_no_prefix(slash + 1)) return;
+    snprintf(other, CTY_CALL_LEN, "%s", slash + 1);
+    if (strlen(other) < strlen(part)) { char right[CTY_CALL_LEN]; strcpy(right, other); strcpy(other, part); strcpy(part, right); }
 }
 
 /* the number behind a mark, if the entry has it */
@@ -148,18 +151,22 @@ static bool give(const cty *T, const entry *e, cty_info *info) {
     return true;
 }
 
-bool cty_find(const cty *T, const char *callsign, cty_info *info) {
-    char listed[CTY_CALL_LEN+1], part[CTY_CALL_LEN];
-    const entry *e;
-    if (!*callsign || strlen(callsign) >= CTY_CALL_LEN || ends_with(callsign, "/MM") || ends_with(callsign, "/AM")) return false;       /* on the sea or in the air */
-    snprintf(listed, sizeof listed, "=%s", callsign);
-    if ((e = find(T, listed, (int)strlen(listed)))) return give(T, e, info);
-    country_part(callsign, part);
-    int length = (int)strlen(part);
+static bool find_prefix(const cty *T, const char *part, cty_info *info) {
+    const entry *e; int length = (int)strlen(part);
     /* KG4 and two letters is Guantanamo Bay; other KG4 callsigns are in the USA */
     if (!strncmp(part, "KG4", 3) && length != 3 && length != 5 && (e = find(T, "K", 1))) return give(T, e, info);
     for (; length > 0; length--) if ((e = find(T, part, length))) return give(T, e, info);
     return false;
+}
+
+bool cty_find(const cty *T, const char *callsign, cty_info *info) {
+    char listed[CTY_CALL_LEN+1], part[CTY_CALL_LEN], other[CTY_CALL_LEN];
+    const entry *e;
+    if (!*callsign || strlen(callsign) >= CTY_CALL_LEN || ends_with(callsign, "/MM") || ends_with(callsign, "/AM")) return false;       /* on the sea or in the air */
+    snprintf(listed, sizeof listed, "=%s", callsign);
+    if ((e = find(T, listed, (int)strlen(listed)))) return give(T, e, info);
+    country_part(callsign, part, other);
+    return find_prefix(T, part, info) || find_prefix(T, other, info);
 }
 
 static bool is_callsign(const char *word) {

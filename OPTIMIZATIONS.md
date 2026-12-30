@@ -156,7 +156,16 @@ None of them changes a message in the tests.
 | 278 slots of a later run | No, for those limits. Partly for version 1.6.0 |
 | 509 of these 1,139 slots | Not for version 1.6.0 |
 
-All of these slots are from 40 m, from one afternoon and evening and only 9 receivers. Other bands, seasons and receivers are not covered.
+All of these slots are from 40 m, from one afternoon and evening and only 9 receivers.
+
+Later runs, against 1.5.0. None of them was used for choosing a setting of version 1.6.0:
+
+| Data | 1.5.0 | 1.6.0 | New | Lost |
+|---|---|---|---|---|
+| 3,154 slots, 40 and 80 m, evening and night | 73,727 | 75,093 | 1,377 | 11 |
+| 2,453 slots from 14 receivers, nearly all on 20 m, by day | 90,087 | 92,128 | 2,073 | 32 |
+
+Of the 2,073 new ones 1,967 have a sender that is also in another slot. Other seasons are not covered.
 
 **No false message in 5,000 recordings of noise** (version 1.6.0) means fewer than 0.06% of the recordings, with 95% confidence (3/5000). The error correction runs only about 45 times there, but
 9,000 times in a busy slot, where false messages are more likely.
@@ -170,6 +179,51 @@ All of these slots are from 40 m, from one afternoon and evening and only 9 rece
 | 10 dB | 89% | 96% | 95% | 97% | 97% |
 | 20 dB | 90% | 97% | 97% | 98% | 97% |
 | 30 dB | 79% | 89% | 93% | 94% | 95% |
+
+## Expected messages, version 1.7
+
+A decoder needs a signal strong enough to tell all 91 bits of a message. If the message is known, one question is left: is it there? That needs much less
+signal, because all 79 tones are known, so their amplitudes can be added over many symbols. `memory.c` uses this in programs that decode
+one slot after another. It runs when all stages are done and everything found is subtracted, and only adds messages.
+
+**Who is looked for:** every station that was heard at this time of the minute in the last 8 slots, and not now. In a busy slot that is about 40. It
+looks at its last frequency, up to 2 Hz and 20 ms beside it, and on the frequency of its partner. Of 79,444 messages from stations that had been heard
+in the 2 minutes before, 94% came from within 2 Hz, 5% from more than 10 Hz away, and more than a quarter of those from the partner's frequency.
+
+**With which texts:** its earlier ones, the next steps of its contacts, and `CQ` with its locator. For a station that nobody has called that is about 4 texts, for a DX station with many callers
+hundreds. A station that repeats its report sends another number in 11% of the cases, so all numbers are tried.
+
+**The test.** The amplitudes of the expected tones, each divided by the noise around it, are added over 1, 2, 4 and 8 symbols and then squared. All four sums count, as
+nobody knows how fast the channel changes. The same sums for 64 random messages at the same place tell what chance gives. The
+result is a number of standard deviations. Random messages never get above 5; most of those that are really there have 7 to 25. The limits:
+
+| | All data symbols | The second half alone |
+|---|---|---|
+| Most texts | 6 | 4 |
+| Reports, of which there are 51 | 7 | 5.5 |
+
+The second half of a signal is only parity and checksum, so it differs for each text. Without the second limit a station that sends another text to the same
+partner would pass, because the first half of both is nearly the same.
+
+| Depth 3, `--extra-deep` | Slots | Decoder | Expected on top |
+|---|---|---|---|
+| Used for choosing the limits | 600 | 25,737 | 3,884 (15.1%) |
+| Fresh | 1,853 | 66,389 | 9,830 (14.8%) |
+
+**False messages,** in the 600 slots:
+
+- *Stations that are not there.* With the memory of another band and night it accepted 15 messages. 10 of them were `CQ KF8FXK EN91`, who really was
+  calling on that frequency both times. So 5 are false.
+- *Stations that send something else.* 19,447 stations that the decoder had read were looked for in the audio as received. 11,237 times the right text was found, 5 times a wrong one,
+  8,205 times nothing, mostly because the station had sent something unexpected.
+
+**Its own finds go into the memory,** which brings a fifth more. A station that is gone is not found again, whatever the memory says.
+
+**Time:** 0.13 s per slot on a PC with one thread, 7% of the decoding time. A first look at every second frequency and time against 16 random messages sorts out
+places without a signal, which are most of them. No message got lost by that.
+
+**Not done:** reports beyond -26 and +24 dB. Of 26,198 reports 0.2% are outside; with -30 to +30 two of 46 new finds were above +24 and probably false. Stations that move elsewhere than to their
+partner, or that were called but never heard, would have to be looked for in the whole band.
 
 ## Overlapping stations together, version 1.6
 

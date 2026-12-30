@@ -33,13 +33,18 @@ slots it finds as many messages as 1.4.9.
 of the recording together, which uncovers weaker ones below them. In the same 1,139 slots it finds 1,163 messages more than 1.5.0 and misses 6. It
 takes about 10% longer there. Without the option nothing changes.
 
+**New in 1.7: `kiwi-sdr-skimmer` finds 14.9% more with `--extra-deep`.** It remembers what the last slots have brought and looks for
+[messages that are expected](#expected-messages), such as the next `CQ` of a station that has faded, or its `73`. A `+` marks them. Single recordings
+decode as before. Messages with `CQ`, `DE` or `QRZ` where the sender should be, which were always false, are no longer shown, and callsigns such as `W1MA/1MA`
+get their country.
+
 **New in 1.3: more signals at depth 2 and 3, and nothing gets lost.** A signal that does not decode gets a
 [second try](OPTIMIZATIONS.md#keep-everything-and-a-second-try), a little beside its best time and frequency. Depth 3 and
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
 | Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
 | Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
@@ -184,20 +189,21 @@ The last command decodes [live from a KiwiSDR](#live-from-a-kiwisdr).
 To build it on the Raspberry Pi, do the same as on [Linux](#linux). To cross-compile it, set `CC=aarch64-linux-gnu-gcc`
 and `FFTW_DIR`; `LDFLAGS=-static` makes a decoder and an encoder that run on every 64-bit ARM Linux.
 
-Decoding times of version 1.1.4 on a Raspberry Pi 5. Version 1.4 finds more, see the last columns. On a PC it takes about 25% longer
-at depth 2 and 40% at depth 3; with `--extra-deep` it takes about 2.3 times as long at depth 2 and 1.7 times at depth 3:
+Decoding times on a Raspberry Pi 5 with 4 threads, at depth 3 with `--extra-deep`, the slowest setting. That is version 1.6.0 live from KiwiSDR
+receivers, 2,453 slots in ten hours, nearly all on 20 m. A slot lasts 15 s, so it keeps up easily:
 
-| Recording | Threads | Depth 1 | Depth 2 | Depth 3 | Depth 2, `--extra-deep` | Depth 3, `--extra-deep` | Messages, 1.1.4 | Messages, 1.4 |
-|---|---|---|---|---|---|---|---|---|
-| `wavs/240822_182015.wav` | 4 | 39 ms | 87 ms | 98 ms | 149 ms | 237 ms | 8 at depth 2 | 8 at depth 2, 9 with `--extra-deep` |
-| `wavs/241002_075830.wav` | 4 | | 107 ms | | 396 ms | | 22 at depth 2, 24 with `--extra-deep` | 25 at depth 2, 28 with `--extra-deep` |
-| `wavs/240822_182015.wav` | 1 | | 167 ms | | | | | |
+| Messages in the slot | Slots | Mean | 95% are faster than | Longest |
+|---|---|---|---|---|
+| 0 to 9 | 325 | 0.3 s | 0.6 s | 1.2 s |
+| 10 to 29 | 420 | 0.9 s | 1.7 s | 2.3 s |
+| 30 to 49 | 970 | 2.1 s | 2.8 s | 3.9 s |
+| 50 to 69 | 701 | 2.4 s | 3.2 s | 4.4 s |
+| 70 to 85 | 37 | 3.2 s | 4.3 s | 4.5 s |
 
-Live on a busy 17 m band, with 22 to 32 messages in a slot, a Raspberry Pi 5 took about 0.3 s per slot at depth 3 and 1.4 to 2.4 s with
-`--extra-deep` as well (version 1.4.0). A slot lasts 15 s, so it keeps up easily.
+In version 1.7 the search for [expected messages](#expected-messages) comes on top, on a PC about 0.13 s. At depth 3 without `--extra-deep` a busy slot
+takes about 0.3 s.
 
-Version 1.1.4 found the same messages there as on a PC. In an emulator the ARM decoder prints exactly what the PC prints for all 54
-test recordings.
+The Raspberry Pi finds the same messages as a PC: in an emulator the ARM decoder prints exactly what the PC prints for all 54 test recordings.
 
 ### Windows
 
@@ -391,10 +397,11 @@ With `--json` each message is a JSON object on a line of its own, without a head
 ```
 
 ```
-{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false}
+{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false, "expected": false}
 ```
 
-These are the [columns above](#output); `extra_deep` is true where they have a `*`. If no message was found, nothing is printed.
+These are the [columns above](#output); `extra_deep` is true where they have a `*`. `expected` is only true in `kiwi-sdr-skimmer`, for
+[expected messages](#expected-messages). If no message was found, nothing is printed.
 
 ### Country of the caller
 
@@ -420,7 +427,7 @@ With `--json` it adds more about the caller:
 ```
 
 ```
-{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false, "caller": {"callsign": "RW3DW", "country": "European Russia", "prefix": "UA", "continent": "EU", "cq_zone": 16, "itu_zone": 29, "latitude": 53.65, "longitude": 41.37, "utc_offset": 4, "wae_only": false}}
+{"file": "wavs/240822_182015.wav", "index": 0, "message": "UA3LID RW3DW KO84", "snr": 4, "dt": 0.5, "freq": 908.9, "sync": 85.9, "quality": 1.00, "extra_deep": false, "expected": false, "caller": {"callsign": "RW3DW", "country": "European Russia", "prefix": "UA", "continent": "EU", "cq_zone": 16, "itu_zone": 29, "latitude": 53.65, "longitude": 41.37, "utc_offset": 4, "wae_only": false}}
 ```
 
 | Field of `caller` | Meaning |
@@ -645,11 +652,12 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 ```
 
 The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep`
-a `*` after the SNR marks messages that only it found. With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
+a `*` after the SNR marks messages that only it found, and a `+` [expected messages](#expected-messages). With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
 
 ```
 085800   -7   1.1  1412 ~  KG6JDX F4DUZ 73         France
 085800  -21*  1.0  1507 ~  CQ DL4MWH JO50          Fed. Rep. of Germany
+085800  -24+  1.0  1230 ~  CQ LZ1KCP KN22          Bulgaria
 ```
 
 With `--json` the messages are [JSON](#json) objects instead, with these fields in place of `file` and `index`:
@@ -675,7 +683,7 @@ one; an address you give is tried first. You can edit the list: one address per 
 | Option | Default | Meaning |
 |---|---|---|
 | `--depth N` | 3 | Depth, 1 to 3 |
-| `--extra-deep` | off | As in the [decoder](#--extra-deep); needs depth 2 or 3 |
+| `--extra-deep` | off | As in the [decoder](#--extra-deep), and also looks for [expected messages](#expected-messages); needs depth 2 or 3 |
 | `--json` | off | Print each message as a [JSON](#json) object |
 | `--cty.dat`, `--cty.dat=FILE` | off | Add the [country of the caller](#country-of-the-caller) |
 | `--user NAME` | `express8c` | Shown to the owner in the list of users; your callsign is a good choice |
@@ -684,6 +692,29 @@ one; an address you give is tried first. You can edit the list: one address per 
 | `--cf HZ`, `--bw HZ` | 1500, 2400 | Centre and width of the received audio band |
 | `--save FOLDER` | off | Also saves every slot as a WAV file. The folder has to exist |
 | `--output FILE` | off | Also writes [everything](#the-log-file) to this file |
+
+### Expected messages
+
+To read a message that can be anything, a signal needs a certain strength. To tell whether a message that is known already is there takes much less. So
+with `--extra-deep` the program remembers what it has received. After each slot it looks for the stations of the last 2 minutes that it has not
+heard now, with the messages they may send:
+
+- what they have sent before,
+- the next steps of their contacts: a report from -26 to +24 dB with or without `R`, `RRR`, `RR73`, `73`,
+- `CQ` with their locator.
+
+It looks near the frequency where the station itself was sending, and on that of its partner. These messages have a `+` after the SNR. A
+station that was never heard before cannot be found in this way.
+
+| 2,453 slots, nearly all on 20 m, depth 3 with `--extra-deep` | Messages |
+|---|---|
+| Found by the decoder | 92,126 |
+| Expected messages on top | 13,714 (14.9%) |
+| Of these the same text as in the last 2 minutes | 10,844 |
+| Of these another text | 2,870 |
+
+About 1 to 2 in 1,000 of them are false. [OPTIMIZATIONS.md](OPTIMIZATIONS.md#expected-messages-version-17) tells how that was measured. The memory starts anew
+with each receiver.
 
 ### The log file
 
@@ -701,7 +732,7 @@ and every slot with its messages. A new run adds to the file. Each line starts w
 | `start` | Version and settings, without the password |
 | `note` | What the program also tells on the screen, such as a change of the receiver |
 | `slot` | A slot: receiver, level in dBm, part that arrived, corrected delay in s, mean and highest sample value, number of messages, time for decoding, and how long after the end of the slot the messages were there |
-| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it, time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output), message, and with `--cty.dat` the country |
+| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it and `+` if it was [expected](#expected-messages), time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output) (with a `+`: how far it is above chance, in standard deviations, and the share of the symbols whose strongest tone is the right one), message, and with `--cty.dat` the country |
 | `skip` | A slot that was not decoded, and why |
 
 For `start` and `note` the time is that of the event, for the others the start of the slot. After each slot the file is written to the disk, so a
@@ -776,11 +807,15 @@ gcc -O3 -std=gnu17 -ffp-contract=off -Wno-psabi -DFT8_THREADS=4 -I. -Icsrc examp
 | `nfa`, `nfb` | 200, 4007 | Band to search in Hz, limited to 100 to 4910 |
 | `nfqso` | 1500 | Candidates within 10 Hz of this frequency are tried first |
 | `extra_deep` | false | As `--extra-deep`; needs depth 2 or 3 |
+| `memory`, `slot` | none | For slots that follow each other: also look for [expected messages](#expected-messages), see below |
 | `apriori` | false | Use known callsigns to decode weaker signals, see [below](#known-callsigns) |
 | `myCall`, `hisCall` | none | Callsigns for `apriori`, in capital letters |
 | `nqsoprogress` | 0 | How far the contact has got, 0 to 5, for `apriori` |
 
 - In a `decodeResult`, `extra_deep` is true if only the extra deep steps found the message.
+- For [expected messages](#expected-messages) make a `ft8_memory *memory = ft8_memory_new()`, set `p.memory = memory` and `p.slot` to the number of the slot, for
+  example the UTC time in seconds divided by 15, and decode one slot after the other. In their `decodeResult` `expected` is true. Call `ft8_memory_clear(memory)` when
+  the receiver or the band changes, and `ft8_memory_free(memory)` at the end. One memory is for one decode at a time.
 - `out.len` is the room in the array. The decoder finds at most 200 messages.
 - A context remembers callsigns, so keep it for consecutive slots. `import_hash_table()` and
   `export_hash_table()` load and save them; `decode_main.c` shows how.

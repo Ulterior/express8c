@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.6.0"
+#define EXPRESS8C_VERSION "1.7.0"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -328,6 +328,34 @@
 #define TRK_CHECK_ERRORS_RARE 16
 #define TRK_CHECK_LEAST_RARE 5.0f
 #define TRK_CHECK_LEAST_TEXT 0.0f
+
+/* Expected messages, see csrc/memory.c: what the stations of the last slots have sent, or would send next, is compared with what is
+ * left of the audio. */
+#define MEMORY_SLOTS      8     /* slots back                                  */
+#define MEMORY_ANSWERS    3     /*   ... and for messages that ask for an answer */
+#define MEMORY_MESSAGES (2*MAXDECODES)  /* kept per slot                       */
+#define MEMORY_STATIONS 600     /* looked for in a slot                        */
+#define MEMORY_PARTNERS   4     /* whom a station has called, its last ones    */
+#define MEMORY_TEXTS   2048     /* expected of a station                       */
+#define MEMORY_NEAR   10.0f     /* Hz: a station heard at two places further apart than this sends two signals */
+#define MEMORY_DF         4     /* it is looked for around its last place, this many steps each way in frequency ... */
+#define MEMORY_DT         4     /*   ... and in time ...                       */
+#define MEMORY_HZ      0.5f     /*   ... of 0.5 Hz and 5 ms, ...               */
+#define MEMORY_COARSE     2     /*   ... first only at every second one        */
+#define MEMORY_GROUPS     4     /* the amplitudes of 1, 2, 4 and 8 symbols are added before they are squared */
+#define MEMORY_CAP    12.0f     /* the most that one group can count, in units of the noise */
+#define MEMORY_CHANCE    64     /* random messages that show what chance reaches ... */
+#define MEMORY_CHANCE_COARSE 16 /*   ... and in the first look                 */
+#define MEMORY_SEED   12345
+#define MEMORY_REPORT_MIN (-26) /* dB: reports that are expected               */
+#define MEMORY_REPORT_MAX  24
+/* What a message has to reach, in standard deviations of the random ones: all of it, and its second half alone, which has nothing but
+ * parity and checksum, so that it is different for each text of a station. More for a report, as there are 51 of them */
+#define MEMORY_LEAST        6.0f
+#define MEMORY_LEAST_HALF   4.0f
+#define MEMORY_LEAST_REPORT 7.0f
+#define MEMORY_LEAST_REPORT_HALF 5.5f
+#define MEMORY_LEAST_COARSE 2.5f        /* in the first look                   */
 
 /* a-priori decoding: QSO state and the types of known message */
 #define QSO_STATES        6
@@ -670,9 +698,10 @@
 #define CSV_COUNTRY_HEADER ", country"     /* with --cty.dat, the last column     */
 #define CSV_COUNTRY        ", %s"
 #define EXTRA_DEEP_MARK  "*"    /* after the SNR of a message that only --extra-deep finds */
+#define EXPECTED_MARK    "+"    /* after the SNR of a message that was only found because it was expected */
 /* with --json: one object per message, on a line of its own. File or slot first, then the message with JSON_ROW */
 #define JSON_FILE_ROW    ", \"index\": %zu, "
-#define JSON_ROW         ", \"snr\": %d, \"dt\": %.1f, \"freq\": %.1f, \"sync\": %.1f, \"quality\": %.2f, \"extra_deep\": %s"
+#define JSON_ROW         ", \"snr\": %d, \"dt\": %.1f, \"freq\": %.1f, \"sync\": %.1f, \"quality\": %.2f, \"extra_deep\": %s, \"expected\": %s"
 #define JSON_CALLER_ROW  ", \"caller\": {\"callsign\": "    /* the callsign, then: */
 #define JSON_COUNTRY_ROW ", \"prefix\": \"%s\", \"continent\": \"%s\", \"cq_zone\": %d, \"itu_zone\": %d, \"latitude\": %.2f, " \
                          "\"longitude\": %.2f, \"utc_offset\": %g, \"wae_only\": %s"
@@ -985,7 +1014,7 @@
 #define KIWI_LIST_SOURCE   "examples/kiwi-sdr-skimmer/" KIWI_LIST_FILE  /*   ... or here */
 #define KIWI_SAVE_NAME     "/%y%m%d_%H%M%S" EXT_WAV   /* start of the slot, UTC */
 #define KIWI_DEPTH_DEFAULT DEPTH_DEEP
-#define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  "      /* as in WSJT-X; %-1s: EXTRA_DEEP_MARK or empty; then the message: */
+#define KIWI_ROW           "%02d%02d%02d %4d%-1s%5.1f %5.0f ~  "      /* as in WSJT-X; %-1s: a mark or empty; then the message: */
 #define KIWI_MESSAGE       "%s\n"
 #define KIWI_MESSAGE_COUNTRY "%-22s  %s\n"                          /* with --cty.dat, if the country is known */
 #if defined _WIN32
@@ -1003,7 +1032,7 @@
 #define KIWI_LOG_SLOT      "slot"       /* a decoded slot; the time is its start, also for the next two */
 #define KIWI_LOG_MESSAGE   "msg"
 #define KIWI_LOG_SKIP      "skip"       /* a slot that was not decoded           */
-#define KIWI_LOG_COLUMNS   "msg: SNR in dB (" EXTRA_DEEP_MARK " only extra deep found it), time offset in s, Hz, sync, quality, message | country"
+#define KIWI_LOG_COLUMNS   "msg: SNR in dB (" EXTRA_DEEP_MARK " only extra deep found it, " EXPECTED_MARK " only because it was expected), time offset in s, Hz, sync, quality, message | country"
 #define KIWI_LOG_SLOT_ROW  "receiver=%s level=%.0f received=%.2f delay=%.2f rms=%.0f peak=%d messages=%zu decode_s=%.2f ready_s=%.1f"
 #define KIWI_LOG_ROW       "%4d%-1s %5.1f %6.1f %5.1f %5.2f  %s%s%s"
 #define KIWI_JSON_TIME     "{\"time\": \"%Y-%m-%dT%H:%M:%SZ\", \"receiver\": "
