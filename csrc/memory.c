@@ -9,7 +9,8 @@
  *     to the stations it has called: RR73, 73, RRR, and R with a report if it has sent a locator, or another report if it has sent
  *     one, because it may have changed;
  *     CQ with its locator;
- *     to those that have just called it: RR73, 73, RRR, and a report.
+ *     to those that have just called it: RR73, 73, RRR, and a report;
+ *     to those that have just called CQ or ended a contact, at the other time of the minute: its locator.
  *
  * With a text all 79 tones are known, so the amplitudes of these tones can be added over several symbols: over 1, 2, 4 and 8, as
  * nobody knows how fast the channel changes. How much of that is chance is measured at the same place with random messages, which gives
@@ -31,17 +32,19 @@ extern int  sync8(ft8_state *S, int *nfa, int *nfb, float syncmin, int nfqso, in
 
 typedef struct { unsigned char tone[NSYMBOLS]; signed char bits[MSGBITS]; } text_t;
 typedef struct { text_t text; float f1, xdt; } heard_t;
+typedef struct { unsigned call, grid; } locator_t;
 struct ft8_memory {
     heard_t heard[MEMORY_SLOTS][MEMORY_MESSAGES];              /* slot s is in heard[s % MEMORY_SLOTS] ... */
     long slot[MEMORY_SLOTS]; int count[MEMORY_SLOTS];          /*   ... if this says so */
     text_t chance[MEMORY_CHANCE]; int ready;
+    locator_t locator[1 << MEMORY_LOCATOR_BITS];               /* the last locator of each station */
 };
 
 ft8_memory *ft8_memory_new(void) {
     ft8_memory *M = malloc(sizeof *M);
     if (!M) abort();
     M->ready = 0;
-    memset(M->count, 0, sizeof M->count);
+    memset(M->count, 0, sizeof M->count); memset(M->locator, 0, sizeof M->locator);
     return M;
 }
 void ft8_memory_free(ft8_memory *M) { free(M); }
@@ -86,19 +89,34 @@ static int has_locator(const text_t *t) { return rest(t) < MAXGRID4 && rest(t) !
 
 static int has_report(const text_t *t)  { return rest(t) >= MAXGRID4 + REPORT_FIRST; }
 
-typedef struct { text_t *text; char *report; int n; void *ctx; } list_t;       /* what a station may send */
-static void add(list_t *L, const text_t *t, int report) {
+static int is_cq(const text_t *t)       { return first(t) >> 1 >= TOKEN_CQ && !is_call(first(t)); }    /* also CQ DX ... */
+static int is_end(const text_t *t) {
+    const unsigned r = rest(t);
+    return is_call(first(t)) && !t->bits[ROGER_BIT] && (r == rr73() || r == MAXGRID4 + REPORT_73 || r == MAXGRID4 + REPORT_RRR);
+}
+/* Where the locator of a station is, or where to put it: at its place or the next ones, or else instead of the station at its place */
+static unsigned place_of(const ft8_memory *M, unsigned call) {
+    const unsigned home = call*MEMORY_LOCATOR_HASH >> (32 - MEMORY_LOCATOR_BITS);
+    for (unsigned i = 0; i < MEMORY_LOCATOR_TRIES; i++) {
+        const unsigned place = (home + i) & ((1u << MEMORY_LOCATOR_BITS) - 1);
+        if (M->locator[place].call == call || !M->locator[place].call) return place;
+    }
+    return home;
+}
+
+typedef struct { text_t *text; char *strict; int n; void *ctx; } list_t;       /* what a station may send; strict: has to be clearer */
+static void add(list_t *L, const text_t *t, int strict) {
     if (L->n == MEMORY_TEXTS) return;
     for (int i = 0; i < L->n; i++) if (same(&L->text[i], t)) return;
-    L->report[L->n] = (char)report; L->text[L->n++] = *t;
+    L->strict[L->n] = (char)strict; L->text[L->n++] = *t;
 }
-static void add_new(list_t *L, unsigned to, unsigned from, int roger, unsigned what, unsigned i3, int report) {
+static void add_new(list_t *L, unsigned to, unsigned from, int roger, unsigned what, unsigned i3, int strict) {
     text_t t;
     memset(&t, 0, sizeof t);
     put(t.bits, 0, AP_CALL_BITS, to); put(t.bits, SECOND_BIT, AP_CALL_BITS, from);
     t.bits[ROGER_BIT] = (signed char)roger; put(t.bits, GRID4_BIT, GRID4_BITS, what); put(t.bits, I3_BIT, TYPE_BITS, i3);
     set_tones(&t, L->ctx);
-    add(L, &t, report);
+    add(L, &t, strict);
 }
 static void add_end(list_t *L, unsigned to, unsigned from, unsigned i3) {
     add_new(L, to, from, 0, rr73(), i3, 0);
@@ -107,6 +125,22 @@ static void add_end(list_t *L, unsigned to, unsigned from, unsigned i3) {
 }
 static void add_reports(list_t *L, unsigned to, unsigned from, int roger, unsigned i3) {
     for (int r = MEMORY_REPORT_MIN; r <= MEMORY_REPORT_MAX; r++) add_new(L, to, from, roger, (unsigned)(REPORT_ANY + r), i3, 1);
+}
+
+/* Calls to those that have called CQ or ended a contact in the slots before */
+static void add_calls(const ft8_memory *M, long slot, unsigned me, unsigned i3, list_t *L) {
+    const locator_t *own = &M->locator[place_of(M, me)];
+    if (own->call != me) return;
+    for (int back = 1; back <= MEMORY_ANSWERS; back += 2) {
+        int n; const heard_t *h = heard_in(M, slot - back, &n);
+        for (int i = 0; i < n; i++) {
+            const text_t *t = &h[i].text;
+            if (!standard(t) || !(is_cq(t) || is_end(t)) || second(t) == me || !is_call(second(t))) continue;
+            const int suffix = second(t) & 1, own_suffix = me & 1;                      /* /P and /R do not go together */
+            if (suffix && own_suffix && kind(t) != i3) continue;
+            add_new(L, second(t), me, 0, own->grid, suffix ? kind(t) : own_suffix ? i3 : I3_STANDARD, 1);
+        }
+    }
 }
 
 static void expect(const ft8_memory *M, long slot, const text_t *last, list_t *L) {
@@ -143,6 +177,7 @@ static void expect(const ft8_memory *M, long slot, const text_t *last, list_t *L
         }
     }
     for (int k = 0; k < partners; k++) { if (asked[k]) add_reports(L, partner[k], me, 1, i3); if (told[k]) add_reports(L, partner[k], me, 0, i3); }
+    add_calls(M, slot, me, i3, L);
 }
 
 /* ---- comparison ------------------------------------------------------------ */
@@ -257,7 +292,7 @@ static void station_task(void *arg, int t) {
     enum { ALL = MEMORY_TEXTS + MEMORY_CHANCE };
     list_t L = {malloc(sizeof(text_t)*MEMORY_TEXTS), malloc(MEMORY_TEXTS), 0, J->ctx};
     score_t (*score)[MEMORY_GROUPS] = malloc(sizeof *score*ALL); clear_t *clear = malloc(sizeof *clear*ALL);
-    if (!L.text || !L.report || !score || !clear) abort();
+    if (!L.text || !L.strict || !score || !clear) abort();
     expect(J->M, J->slot, &K->last->text, &L);
 
     ALIGNED_FFT(re, NP2 + LANES); ALIGNED_FFT(im, NP2 + LANES); double power = 0.0;
@@ -270,14 +305,14 @@ static void station_task(void *arg, int t) {
     if (clear[best].all > MEMORY_LEAST_COARSE) {
         compare(&P, L.text, L.n, J->M->chance, MEMORY_CHANCE, 1, score, clear);
         best = clearest(clear, L.n);
-        const int report = L.report[best];
-        if (clear[best].all > (report ? MEMORY_LEAST_REPORT : MEMORY_LEAST) && clear[best].half > (report ? MEMORY_LEAST_REPORT_HALF : MEMORY_LEAST_HALF)) {
+        const int strict = L.strict[best];
+        if (clear[best].all > (strict ? MEMORY_LEAST_STRICT : MEMORY_LEAST) && clear[best].half > (strict ? MEMORY_LEAST_STRICT_HALF : MEMORY_LEAST_HALF)) {
             const score_t *s = &score[best][MEMORY_GROUPS/2];
             describe(J, &L.text[best], P.f1 + s->df*MEMORY_HZ, P.at + s->dt, P.noise, &K->found);
             K->found.xdt = K->last->xdt + (float)s->dt/rate; K->found.clear = (float)clear[best].all; K->ok = 1;
         }
     }
-    free(L.text); free(L.report); free(score); free(clear);
+    free(L.text); free(L.strict); free(score); free(clear);
 }
 
 /* ---- one slot ------------------------------------------------------------- */
@@ -357,6 +392,10 @@ int memory_slot(ft8_memory *M, ft8_state *S, void *ctx, long slot, int nfa, int 
             if (i < n) continue;                               /* a station at two places */
             n++; found[count++] = station[k].found;
         }
+    }
+    for (int i = 0; i < n; i++) {
+        const text_t *t = &now[i].text;
+        if (standard(t) && is_call(second(t)) && has_locator(t)) M->locator[place_of(M, second(t))] = (locator_t){second(t), rest(t)};
     }
     const int at = (int)(((slot % MEMORY_SLOTS) + MEMORY_SLOTS) % MEMORY_SLOTS);
     memcpy(M->heard[at], now, sizeof *now*(size_t)n); M->slot[at] = slot; M->count[at] = n;

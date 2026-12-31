@@ -33,8 +33,11 @@ slots it finds as many messages as 1.4.9.
 of the recording together, which uncovers weaker ones below them. In the same 1,139 slots it finds 1,163 messages more than 1.5.0 and misses 6. It
 takes about 10% longer there. Without the option nothing changes.
 
+**New in 1.7.1: more expected messages, 15.9% instead of 14.9% on top.** When a station has just called `CQ` or ended a contact, `kiwi-sdr-skimmer` now also looks for
+the stations that may [call it](#expected-messages). Expected messages are marked with `^` instead of `+`, which looked like a part of the report.
+
 **New in 1.7: `kiwi-sdr-skimmer` finds 14.9% more with `--extra-deep`.** It remembers what the last slots have brought and looks for
-[messages that are expected](#expected-messages), such as the next `CQ` of a station that has faded, or its `73`. A `+` marks them. Single recordings
+[messages that are expected](#expected-messages), such as the next `CQ` of a station that has faded, or its `73`. Single recordings
 decode as before. Messages with `CQ`, `DE` or `QRZ` where the sender should be, which were always false, are no longer shown, and callsigns such as `W1MA/1MA`
 get their country.
 
@@ -43,13 +46,13 @@ get their country.
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 | 491 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 | 503 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 | 1.7.1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 | 491 | 491 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 | 503 | 503 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -652,7 +655,7 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 ```
 
 The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep`
-a `*` after the SNR marks messages that only it found, and a `+` [expected messages](#expected-messages). With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
+a `*` after the SNR marks messages that only it found, and a `^` [expected messages](#expected-messages). With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
 
 ```
 085800   -7   1.1  1412 ~  KG6JDX F4DUZ 73         France
@@ -701,20 +704,21 @@ heard now, with the messages they may send:
 
 - what they have sent before,
 - the next steps of their contacts: a report from -26 to +24 dB with or without `R`, `RRR`, `RR73`, `73`,
-- `CQ` with their locator.
+- `CQ` with their locator,
+- a call to each station that has called `CQ` or ended a contact in one of the last two slots of the other half of the minute, if the locator of the caller is known.
 
-It looks near the frequency where the station itself was sending, and on that of its partner. These messages have a `+` after the SNR. A
+It looks near the frequency where the station itself was sending, and on that of its partner. These messages have a `^` after the SNR. A
 station that was never heard before cannot be found in this way.
 
 | 2,453 slots, nearly all on 20 m, depth 3 with `--extra-deep` | Messages |
 |---|---|
-| Found by the decoder | 92,126 |
-| Expected messages on top | 13,714 (14.9%) |
-| Of these the same text as in the last 2 minutes | 10,844 |
-| Of these another text | 2,870 |
+| Found by the decoder | 92,134 |
+| Expected messages on top | 14,634 (15.9%) |
+| Of these the same text as in the last 2 minutes | 10,797 |
+| Of these another text | 3,837 |
 
-About 1 to 2 in 1,000 of them are false. [OPTIMIZATIONS.md](OPTIMIZATIONS.md#expected-messages-version-17) tells how that was measured. The memory starts anew
-with each receiver.
+About 1 to 2 in 1,000 of them are false, and at most 1 in 20 of the calls to a station that has just called `CQ` or ended a contact, which are 4% of them. [OPTIMIZATIONS.md](OPTIMIZATIONS.md#expected-messages-version-17) tells how that was measured. The memory starts anew
+with each receiver, only the locators stay.
 
 ### The log file
 
@@ -732,7 +736,7 @@ and every slot with its messages. A new run adds to the file. Each line starts w
 | `start` | Version and settings, without the password |
 | `note` | What the program also tells on the screen, such as a change of the receiver |
 | `slot` | A slot: receiver, level in dBm, part that arrived, corrected delay in s, mean and highest sample value, number of messages, time for decoding, and how long after the end of the slot the messages were there |
-| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it and `+` if it was [expected](#expected-messages), time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output) (with a `+`: how far it is above chance, in standard deviations, and the share of the symbols whose strongest tone is the right one), message, and with `--cty.dat` the country |
+| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it and `^` if it was [expected](#expected-messages), time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output) (with a `^`: how far it is above chance, in standard deviations, and the share of the symbols whose strongest tone is the right one), message, and with `--cty.dat` the country |
 | `skip` | A slot that was not decoded, and why |
 
 For `start` and `note` the time is that of the event, for the others the start of the slot. After each slot the file is written to the disk, so a

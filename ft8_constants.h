@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.7.0"
+#define EXPRESS8C_VERSION "1.7.1"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -349,12 +349,16 @@
 #define MEMORY_SEED   12345
 #define MEMORY_REPORT_MIN (-26) /* dB: reports that are expected               */
 #define MEMORY_REPORT_MAX  24
+#define MEMORY_LOCATOR_BITS 14  /* 2^14 stations whose locator is kept         */
+#define MEMORY_LOCATOR_TRIES 4  /* places for a station                        */
+#define MEMORY_LOCATOR_HASH 2654435761u /* 2^32 by the golden ratio: spreads the callsigns over them */
 /* What a message has to reach, in standard deviations of the random ones: all of it, and its second half alone, which has nothing but
- * parity and checksum, so that it is different for each text of a station. More for a report, as there are 51 of them */
+ * parity and checksum, so that it is different for each text of a station. More for a report, as there are 51 of them, and for a call to
+ * a station that it has not called before */
 #define MEMORY_LEAST        6.0f
 #define MEMORY_LEAST_HALF   4.0f
-#define MEMORY_LEAST_REPORT 7.0f
-#define MEMORY_LEAST_REPORT_HALF 5.5f
+#define MEMORY_LEAST_STRICT 7.0f
+#define MEMORY_LEAST_STRICT_HALF 5.5f
 #define MEMORY_LEAST_COARSE 2.5f        /* in the first look                   */
 
 /* a-priori decoding: QSO state and the types of known message */
@@ -698,7 +702,7 @@
 #define CSV_COUNTRY_HEADER ", country"     /* with --cty.dat, the last column     */
 #define CSV_COUNTRY        ", %s"
 #define EXTRA_DEEP_MARK  "*"    /* after the SNR of a message that only --extra-deep finds */
-#define EXPECTED_MARK    "+"    /* after the SNR of a message that was only found because it was expected */
+#define EXPECTED_MARK    "^"    /* after the SNR of a message that was only found because it was expected */
 /* with --json: one object per message, on a line of its own. File or slot first, then the message with JSON_ROW */
 #define JSON_FILE_ROW    ", \"index\": %zu, "
 #define JSON_ROW         ", \"snr\": %d, \"dt\": %.1f, \"freq\": %.1f, \"sync\": %.1f, \"quality\": %.2f, \"extra_deep\": %s, \"expected\": %s"

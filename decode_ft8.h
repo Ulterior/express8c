@@ -30,7 +30,7 @@ typedef struct{
 // What was heard in the last slots, for a program that decodes one slot after another; see csrc/memory.c
 typedef struct ft8_memory ft8_memory;
 ft8_memory *ft8_memory_new(void);
-void ft8_memory_clear(ft8_memory *memory); // forget everything, for another receiver or band
+void ft8_memory_clear(ft8_memory *memory); // forget what was heard, for another receiver or band; the locators stay
 void ft8_memory_free(ft8_memory *memory);
 
 typedef struct {

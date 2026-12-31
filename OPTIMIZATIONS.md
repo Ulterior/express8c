@@ -125,6 +125,16 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - **A looser limit for ordinary messages.** The check costs some real ones: in 142 slots with 6,415 messages about 11 that never appear, whose evidence is spoilt by another
   station on top. With 40 instead of 10 (`TRK_CHECK_SLACK`) 285 slots gain 20 confirmed messages and lose 1, but also get 3 false ones. So it stays.
 
+### Expected messages
+
+- **Expecting a report from a station that calls another one for the first time,** each number from -26 to +24 dB: in 240 slots 37 more messages, about 25 of them
+  probably false, for 1 s more per slot.
+- **Not looking for a station that was just heard in the other half of the minute:** in 2,693 slots 3 messages less, no false one less that could be seen, and no time saved. Only 1 in 1,000
+  of the expected messages is in the wrong half anyway.
+- **Showing old messages again when little speaks for them,** as Decodium 4 does. In 240 slots it shows 3,798 messages that express8c 1.7.0 does not have. 85% of them leave no trace in
+  the recording, and in a third of the cases the station was sending something else at that time.
+- **The phase of the signal from its three groups of sync symbols** (Decodium 4): in 30 slots nothing gained there.
+
 ### Known, and on purpose
 
 - The time refinement at depth 2 measures [the wrong part of the spectrum](#found-not-changed-refine-dt-power-measured-over-the-wrong-span).
@@ -135,6 +145,8 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - Choosing codewords by their checksum in `osd`. It would probably bring more false messages.
 - Weighing several triples at once in `osd` with SIMD. The 11 look-ups of each one would need slow gather instructions.
 - Limits of the check for VHF contests, where the "rare" messages are normal.
+- Decoding with a known sender: a station that was heard before and is missing now, calling one that was not heard. Its callsign is 29 of the 77 bits. In 240 slots there
+  are about 65 such messages (0.4%). False ones would need a strict limit.
 
 ### Small errors that were found
 
@@ -190,7 +202,7 @@ one slot after another. It runs when all stages are done and everything found is
 looks at its last frequency, up to 2 Hz and 20 ms beside it, and on the frequency of its partner. Of 79,444 messages from stations that had been heard
 in the 2 minutes before, 94% came from within 2 Hz, 5% from more than 10 Hz away, and more than a quarter of those from the partner's frequency.
 
-**With which texts:** its earlier ones, the next steps of its contacts, and `CQ` with its locator. For a station that nobody has called that is about 4 texts, for a DX station with many callers
+**With which texts:** its earlier ones, the next steps of its contacts, `CQ` with its locator, and [calls to other stations](#calls-to-other-stations-version-171). For a station that nobody has called that is about 4 texts, for a DX station with many callers
 hundreds. A station that repeats its report sends another number in 11% of the cases, so all numbers are tried.
 
 **The test.** The amplitudes of the expected tones, each divided by the noise around it, are added over 1, 2, 4 and 8 symbols and then squared. All four sums count, as
@@ -200,12 +212,12 @@ result is a number of standard deviations. Random messages never get above 5; mo
 | | All data symbols | The second half alone |
 |---|---|---|
 | Most texts | 6 | 4 |
-| Reports, of which there are 51 | 7 | 5.5 |
+| Reports, of which there are 51, and calls to other stations | 7 | 5.5 |
 
 The second half of a signal is only parity and checksum, so it differs for each text. Without the second limit a station that sends another text to the same
 partner would pass, because the first half of both is nearly the same.
 
-| Depth 3, `--extra-deep` | Slots | Decoder | Expected on top |
+| Version 1.7.0, depth 3, `--extra-deep` | Slots | Decoder | Expected on top |
 |---|---|---|---|
 | Used for choosing the limits | 600 | 25,737 | 3,884 (15.1%) |
 | Fresh | 1,853 | 66,389 | 9,830 (14.8%) |
@@ -224,6 +236,28 @@ places without a signal, which are most of them. No message got lost by that.
 
 **Not done:** reports beyond -26 and +24 dB. Of 26,198 reports 0.2% are outside; with -30 to +30 two of 46 new finds were above +24 and probably false. Stations that move elsewhere than to their
 partner, or that were called but never heard, would have to be looked for in the whole band.
+
+### Calls to other stations, version 1.7.1
+
+A station sends in one half of the minute and listens in the other. So one that is missing may be calling a station that has called `CQ`, or has ended a contact, in one of the last two slots of the
+other half. If its locator is known, the whole text is known: `RC9WC IK4LZH JN54`. The locators are kept for as long as the program runs, also when the receiver changes.
+
+| 2,693 slots, depth 3 with `--extra-deep` | Expected messages | Of these calls to other stations |
+|---|---|---|
+| Version 1.7.0 | 14,883 | |
+| Calls after `CQ`, limits 6 and 4 | 15,589 | 470 |
+| Also after the end of a contact | 15,833 | 638 |
+| Also with locators from before the last 2 minutes | 16,089 | 800 |
+| The same with the limits 7 and 5.5 (version 1.7.1) | 15,874 | 648 |
+
+Each call that is found also brings later messages of the same station: 1,009 messages are new and 18 are gone, which were weaker in the comparison than one of the new texts.
+
+**Why the stricter limits.** The same stations were compared with callers from 8 to 10 minutes before, who should not fit any more. With the limits 6 and 4, 121 of these texts
+passed and 23 of them were confirmed by other messages, so about 15% of the finds would be false. With 7 and 5.5, 42 passed and 20 were confirmed.
+That is nearly the share of the true finds (53%), so most of these stations really were still calling. At most 5% are false. Of the true finds 23% are followed by an answer of the other station, of the older
+expected messages 12%.
+
+**Time:** 0.016 s more per slot.
 
 ## Overlapping stations together, version 1.6
 
