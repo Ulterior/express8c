@@ -260,8 +260,8 @@ static int usage(FILE *f, const char *prog, int status) {
     for (int i = 0; i < BANDS; i++) fprintf(f, "%s%s %.0f", i == 0 ? " " : i == BANDS/2 ? ",\n         " : ", ", bands[i].name, bands[i].khz);
     fprintf(f, "\n\n"
         "  " KIWI_OPT_DEPTH " N        1, 2 or 3 (%d)\n"
-        "  " OPT_EXTRA_DEEP "     search longer for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR.\n"
-        "                   Also look for messages that are expected from the last slots; those have a " EXPECTED_MARK "\n"
+        "  " OPT_EXTRA_DEEP "     deep search for weak signals; what only this finds has a " EXTRA_DEEP_MARK " after the SNR.\n"
+        "                   Also predicts messages from the last slots; a " EXPECTED_MARK " marks a confirmed prediction\n"
         "  " OPT_JSON "           print each message as a JSON object\n"
         "  " OPT_CTY "[=FILE] add the country of the caller; with " OPT_JSON " also its zones and position\n"
         "  " KIWI_OPT_LIST " FILE      another list of receivers, one address per line\n"

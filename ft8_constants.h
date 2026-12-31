@@ -701,8 +701,8 @@
 #define CSV_ROW    "%s, %zu, %s, %.1f, %d%s, %.1f, %.1f, %d, %.2f"
 #define CSV_COUNTRY_HEADER ", country"     /* with --cty.dat, the last column     */
 #define CSV_COUNTRY        ", %s"
-#define EXTRA_DEEP_MARK  "*"    /* after the SNR of a message that only --extra-deep finds */
-#define EXPECTED_MARK    "^"    /* after the SNR of a message that was only found because it was expected */
+#define EXTRA_DEEP_MARK  "*"    /* deep search: after the SNR of a message that only --extra-deep finds */
+#define EXPECTED_MARK    "^"    /* confirmed prediction: after the SNR of a message that was only found because it was expected */
 /* with --json: one object per message, on a line of its own. File or slot first, then the message with JSON_ROW */
 #define JSON_FILE_ROW    ", \"index\": %zu, "
 #define JSON_ROW         ", \"snr\": %d, \"dt\": %.1f, \"freq\": %.1f, \"sync\": %.1f, \"quality\": %.2f, \"extra_deep\": %s, \"expected\": %s"
@@ -1036,7 +1036,7 @@
 #define KIWI_LOG_SLOT      "slot"       /* a decoded slot; the time is its start, also for the next two */
 #define KIWI_LOG_MESSAGE   "msg"
 #define KIWI_LOG_SKIP      "skip"       /* a slot that was not decoded           */
-#define KIWI_LOG_COLUMNS   "msg: SNR in dB (" EXTRA_DEEP_MARK " only extra deep found it, " EXPECTED_MARK " only because it was expected), time offset in s, Hz, sync, quality, message | country"
+#define KIWI_LOG_COLUMNS   "msg: SNR in dB (" EXTRA_DEEP_MARK " deep search, only extra deep found it, " EXPECTED_MARK " confirmed prediction), time offset in s, Hz, sync, quality, message | country"
 #define KIWI_LOG_SLOT_ROW  "receiver=%s level=%.0f received=%.2f delay=%.2f rms=%.0f peak=%d messages=%zu decode_s=%.2f ready_s=%.1f"
 #define KIWI_LOG_ROW       "%4d%-1s %5.1f %6.1f %5.1f %5.2f  %s%s%s"
 #define KIWI_JSON_TIME     "{\"time\": \"%Y-%m-%dT%H:%M:%SZ\", \"receiver\": "

@@ -34,7 +34,8 @@ of the recording together, which uncovers weaker ones below them. In the same 1,
 takes about 10% longer there. Without the option nothing changes.
 
 **New in 1.7.1: more expected messages, 15.9% instead of 14.9% on top.** When a station has just called `CQ` or ended a contact, `kiwi-sdr-skimmer` now also looks for
-the stations that may [call it](#expected-messages). Expected messages are marked with `^` instead of `+`, which looked like a part of the report.
+the stations that may [call it](#expected-messages). The mark of these confirmed predictions is now `^` instead of `+`, which looked like a part of the report. `*` still
+marks what only the deep search found.
 
 **New in 1.7: `kiwi-sdr-skimmer` finds 14.9% more with `--extra-deep`.** It remembers what the last slots have brought and looks for
 [messages that are expected](#expected-messages), such as the next `CQ` of a station that has faded, or its `73`. Single recordings
@@ -367,7 +368,7 @@ are separated by a comma and a space.
 | `index` | Number of the message, from 0 |
 | `message` | Decoded text |
 | `sync` | Strength of the synchronisation tones relative to the noise |
-| `SNR` | Signal-to-noise ratio in dB in 2500 Hz bandwidth, not below -24. A `*` after it: only [`--extra-deep`](#--extra-deep) found this message |
+| `SNR` | Signal-to-noise ratio in dB in 2500 Hz bandwidth, not below -24. A `*` after it: deep search, only [`--extra-deep`](#--extra-deep) found this message |
 | `dr` | Start time in seconds relative to the nominal start, which is 0.5 s into the slot |
 | `freq` | Frequency of the lowest tone in Hz |
 | `nap` | Type of a-priori information used; always 0 in this program |
@@ -654,13 +655,20 @@ receiving 127.0.0.1:18201, 14074.000 kHz USB, -80 dBm
 6 messages, decoded in 0.03 s
 ```
 
-The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep`
-a `*` after the SNR marks messages that only it found, and a `^` [expected messages](#expected-messages). With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
+The columns are the time (UTC), SNR in dB, time offset in s, audio frequency in Hz and the message, as in WSJT-X. With `--extra-deep` there can be a mark after the SNR:
+
+| Mark | Meaning |
+|---|---|
+| none | Found by the normal decoder |
+| `*` | Deep search: only [`--extra-deep`](#--extra-deep) found it |
+| `^` | Confirmed prediction: the program [expected this message](#expected-messages) from what it had heard before, looked for it, and found it in the audio |
+
+With `--cty.dat` the [country of the caller](#country-of-the-caller) follows:
 
 ```
 085800   -7   1.1  1412 ~  KG6JDX F4DUZ 73         France
 085800  -21*  1.0  1507 ~  CQ DL4MWH JO50          Fed. Rep. of Germany
-085800  -24+  1.0  1230 ~  CQ LZ1KCP KN22          Bulgaria
+085800  -24^  1.0  1230 ~  CQ LZ1KCP KN22          Bulgaria
 ```
 
 With `--json` the messages are [JSON](#json) objects instead, with these fields in place of `file` and `index`:
@@ -707,7 +715,7 @@ heard now, with the messages they may send:
 - `CQ` with their locator,
 - a call to each station that has called `CQ` or ended a contact in one of the last two slots of the other half of the minute, if the locator of the caller is known.
 
-It looks near the frequency where the station itself was sending, and on that of its partner. These messages have a `^` after the SNR. A
+It looks near the frequency where the station itself was sending, and on that of its partner. These confirmed predictions have a `^` after the SNR. A
 station that was never heard before cannot be found in this way.
 
 | 2,453 slots, nearly all on 20 m, depth 3 with `--extra-deep` | Messages |
@@ -736,7 +744,7 @@ and every slot with its messages. A new run adds to the file. Each line starts w
 | `start` | Version and settings, without the password |
 | `note` | What the program also tells on the screen, such as a change of the receiver |
 | `slot` | A slot: receiver, level in dBm, part that arrived, corrected delay in s, mean and highest sample value, number of messages, time for decoding, and how long after the end of the slot the messages were there |
-| `msg` | A message: SNR in dB, with `*` if only `--extra-deep` found it and `^` if it was [expected](#expected-messages), time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output) (with a `^`: how far it is above chance, in standard deviations, and the share of the symbols whose strongest tone is the right one), message, and with `--cty.dat` the country |
+| `msg` | A message: SNR in dB, with `*` for the deep search, if only `--extra-deep` found it, and `^` for a [confirmed prediction](#expected-messages), time offset in s, audio frequency in Hz, `sync` and `qual` as in the [output of the decoder](#output) (with a `^`: how far it is above chance, in standard deviations, and the share of the symbols whose strongest tone is the right one), message, and with `--cty.dat` the country |
 | `skip` | A slot that was not decoded, and why |
 
 For `start` and `note` the time is that of the event, for the others the start of the slot. After each slot the file is written to the disk, so a
