@@ -148,6 +148,21 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - Decoding with a known sender: a station that was heard before and is missing now, calling one that was not heard. Its callsign is 29 of the 77 bits. In 240 slots there
   are about 65 such messages (0.4%). False ones would need a strict limit.
 
+### Works, but not built in
+
+- **Making what is left equally strong everywhere.** A short, strong burst from another station covers only a few symbols of a signal, but is most of the sums that the decoder
+  makes, so even strong signals were missed. Strength in decibels does not have that problem. The same can be had by dividing each small piece of the recording, about 35 Hz
+  by 0.17 s, by its own amplitude, and then each Hz of the band by its mean. That also makes up for the sloping edges of a receiver's filter, where at 220 to 240 Hz more than half of
+  the messages were missed. Tested as two more stages at the end of `--extra-deep`, which may also assume a `CQ`, and for the expected messages:
+
+  | 2,693 slots, depth 3 with `--extra-deep` | Version 1.7.1 | With it |
+  |---|---|---|
+  | All messages | 118,155 | 132,440 |
+  | Expected messages among them | 15,874 | 18,486 |
+
+  116 messages are lost, 112 of them expected ones. Of the new messages of the decoder 96% are from stations that were also heard in slots nearby, of the others 98%. 600 slots played backwards
+  gave no false message in these stages. It takes about 45% more time: 1.5 instead of 1.0 s in busy slots.
+
 ### Small errors that were found
 
 None of them changes a message in the tests.
