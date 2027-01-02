@@ -50,13 +50,13 @@ get their country.
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 | 1.7.1 | 1.8.0 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 | 491 | 491 | 535 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 | 503 | 503 | 541 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.4 | 1.6.0 | 1.8.0 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, --extra-deep | 444 | 458 | 481 | 490 | 490 | 490 | 491 | 535 |
+| Depth 3, --extra-deep | 448 | 464 | 494 | 500 | 501 | 502 | 503 | 541 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
