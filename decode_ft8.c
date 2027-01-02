@@ -152,7 +152,7 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
     const size_t before = decodes->cnt;
 
     const bool extra_deep = params->extra_deep && params->ndepth >= DEPTH_NORMAL;
-    int iterations[ROUND_STAGES + DEEP_STAGES + 1];   // ends with a 0
+    int iterations[ROUND_STAGES + DEEP_STAGES + EVEN_STAGES + 1];   // ends with a 0
     memset(iterations, 0x0, sizeof(iterations));
     int last = 0;                                     // the stage that subtracts overlapping stations together, if any
 
@@ -173,13 +173,16 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         if (extra_deep) {
             last = ROUND_STAGES + (params->ndepth >= DEPTH_DEEP ? DEEP_STAGES : DEEP_STAGES - 1) - 1;
             iterations[last] = STAGE_FULL;
+            // and then with what is left made equally strong everywhere
+            for (int e = 1; e <= EVEN_STAGES; e++) iterations[last + e] = STAGE_FULL;
         }
     }
 
     for (int i = 0; iterations[i] != 0; i++) {
         nzhsym = iterations[i];
         const int again = i >= ROUND_STAGES ? i - ROUND_STAGES + 1 : 0;   // number of the stage beyond depth 2
-        const bool together = last && i == last, track = extra_deep && again && (again <= TRACK_STAGES || together);
+        const bool even = last && i > last, together = last && i >= last;
+        const bool track = extra_deep && again && (again <= TRACK_STAGES || together);
         beyond_depth2 = track;
 
         ft8_decode_run(&mycallback,
@@ -196,14 +199,14 @@ int decode_ft8(decodeParamsFT8 * const params, decodeArray * const outputArray) 
         params->emedelay,
         ncontest,
         nagain,
-        lft8apon,
-        lapcqonly,
+        lft8apon || even,                             // it may assume a CQ
+        lapcqonly || even,
         napwid,
         mycall,
         hiscall,
         again,
         track,
-        together);
+        together, even ? i - last : 0);
 
     }
     merge_doubles(decodes, before, decode_context_ptr);

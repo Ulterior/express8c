@@ -17,6 +17,8 @@ typedef struct {
     float *z;                          /* 96000-point complex FFT                  */
     float *xr[2], *xi[2];              /* band spectrum of this pass and the previous one */
     int cur, npass, klo, khi;
+    float *calm;                       /* dd as the even stages hear it, see limit.c */
+    int even; float *gain;             /* number of the even stage, or 0; gain of each bin of the band spectrum in these stages, see sync8.c */
     /* dd = the audio as received minus the first nclean decodes, exactly as stage
      * 47 would subtract them. Once that stops being so, dd1 keeps the last such dd. */
     int nclean, diverged;
@@ -43,6 +45,7 @@ typedef struct {
 void state_alloc(ft8_state *S);
 void state_free(ft8_state *S);
 void state_new_audio(ft8_state *S);    /* forget the earlier passes */
+void state_forget_tries(ft8_state *S); /* forget what was tried in them, but not what was found */
 /* the candidate failed before and its band has not changed since. known_bits: a-priori information will be tried, which may
  * succeed where nothing else did. method: how it was tried, any number */
 const tried_t *state_find(const ft8_state *S, float f1, float xdt, int method, int known_bits);

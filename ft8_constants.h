@@ -14,7 +14,7 @@
 #ifndef EXPRESS8C_FT8_CONSTANTS_H
 #define EXPRESS8C_FT8_CONSTANTS_H
 
-#define EXPRESS8C_VERSION "1.7.1"
+#define EXPRESS8C_VERSION "1.8.0"
 
 /* length of a string constant, without the final NUL */
 #define STR_LEN(s) ((int)sizeof(s) - 1)
@@ -219,6 +219,16 @@
                                  * changed by more than this share of its energy, ... */
 #define REUSE_CHANGE_DEEP 1e-4  /*   ... beyond depth 2 ...                    */
 #define REUSE_CHANGE_LAST 1e-2  /*   ... and in the last stage of --extra-deep */
+/* the even stages: the recording is made equally strong everywhere, see limit.c, and then each Hz of the band, see sync8.c */
+#define EVEN_STAGES     2       /* the last ones of --extra-deep                */
+#define LIMIT_NFFT   1024       /* 85 ms, and bins of 11.7 Hz                  */
+#define LIMIT_REACH_BINS   {1, 0}       /* the surroundings of a bin in the first and the second of them: this many bins ... */
+#define LIMIT_REACH_FRAMES {1, 3}       /*   ... and frames of 43 ms to each side */
+#define LIMIT_LEAST  0.05f      /* they are at least this part of the mean     */
+#define LIMIT_TINY  1e-20f
+#define EVEN_PERCENTILE 75      /* the block that has gain 1 ...               */
+#define EVEN_RANGE_DB  30.0f    /*   ... and the most that a weaker one is raised */
+#define EVEN_TINY     1e-20f    /* keeps the logarithm finite                  */
 
 /* noise baseline */
 #define BASE_SEGMENTS    10

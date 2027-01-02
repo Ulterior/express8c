@@ -42,7 +42,8 @@ void downsample(const ft8_state *S, float f0, float *re, float *im) {
     memset(c + 2*(k - neg), 0, sizeof(float)*2*(NFFT_DS - k));
     for (int part = 0; part < 2; part++) {
         int q0 = part ? neg : 0, q1 = part ? k : neg; float *d = c + 2*(part ? -neg : NFFT_DS - neg);
-        for (int q = q0; q < q1; q++) { d[2*q] = xr[ib+q]; d[2*q+1] = xi[ib+q]; }
+        if (S->even) for (int q = q0; q < q1; q++) { const float g = S->gain[ib+q]; d[2*q] = xr[ib+q]*g; d[2*q+1] = xi[ib+q]*g; }
+        else for (int q = q0; q < q1; q++) { d[2*q] = xr[ib+q]; d[2*q+1] = xi[ib+q]; }
     }
     for (int q = 0; q <= TAPER_BINS; q++) {                           /* both edges are tapered over 6.25 Hz */
         float tp = taper[TAPER_BINS-q]; int lo = (NFFT_DS - neg + q) % NFFT_DS, hi = k - 1 - q - neg;

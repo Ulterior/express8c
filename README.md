@@ -33,6 +33,9 @@ slots it finds as many messages as 1.4.9.
 of the recording together, which uncovers weaker ones below them. In the same 1,139 slots it finds 1,163 messages more than 1.5.0 and misses 6. It
 takes about 10% longer there. Without the option nothing changes.
 
+**New in 1.8: `--extra-deep` finds 12% more.** Short, strong bursts from other stations no longer hide a signal, and signals at the edges of a receiver's filter are found, too. In 2,693
+slots from KiwiSDR receivers that is 132,457 messages instead of 118,155, for 30 to 45% more time. [How it works](OPTIMIZATIONS.md#everything-equally-strong-version-18)
+
 **New in 1.7.1: more expected messages, 15.9% instead of 14.9% on top.** When a station has just called `CQ` or ended a contact, `kiwi-sdr-skimmer` now also looks for
 the stations that may [call it](#expected-messages). The mark of these confirmed predictions is now `^` instead of `+`, which looked like a part of the report. `*` still
 marks what only the deep search found.
@@ -47,13 +50,13 @@ get their country.
 [`--extra-deep`](#--extra-deep) now keep every message that depth 2 finds. Version 1.2.1 found more because it no longer
 [misses strong signals](#why-strong-signals-were-missed).
 
-| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 | 1.7.1 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
-| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
-| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
-| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 | 491 | 491 |
-| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 | 503 | 503 |
+| Messages in the 54 test recordings | 1.2.0 | 1.2.1 | 1.3.0 | 1.4.0 | 1.4.1 | 1.4.2 | 1.4.3 | 1.4.4 | 1.4.5 | 1.4.6 | 1.4.7 | 1.4.8 | 1.4.9 | 1.5.0 | 1.6.0 | 1.7.0 | 1.7.1 | 1.8.0 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Depth 1 | 343 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 | 353 |
+| Depth 2 | 403 | 417 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 | 430 |
+| Depth 3 | 415 | 429 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 | 447 |
+| Depth 2, `--extra-deep` | 444 | 458 | 481 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 490 | 491 | 491 | 491 | 535 |
+| Depth 3, `--extra-deep` | 448 | 464 | 494 | 500 | 501 | 501 | 501 | 502 | 502 | 502 | 502 | 502 | 502 | 502 | 503 | 503 | 503 | 541 |
 
 **New in 1.2: [`kiwi-sdr-skimmer`](#live-from-a-kiwisdr)** decodes FT8 live from a KiwiSDR receiver on the internet and
 prints the messages in the terminal. It needs no radio and no sound card.
@@ -119,6 +122,8 @@ With `--extra-deep` all of them find 491 at depth 2 and 503 at depth 3 since ver
 | [express8net](https://github.com/Ulterior/express8net) (C#, .NET 10) | 284 ms | 423 ms | 160 ms | 232 ms |
 | [express8java](https://github.com/Ulterior/express8java) (Java 25, vector instructions) | 264 ms | 403 ms | 151 ms | 235 ms |
 | [express8rust](https://github.com/Ulterior/express8rust) (Rust) | 160 ms | 254 ms | 94 ms | 146 ms |
+
+Version 1.8.0 of express8c finds 535 and 541, in 188 ms and 276 ms with 1 thread, and 111 ms and 160 ms with 4.
 
 | Program | Does |
 |---|---|
@@ -204,7 +209,8 @@ receivers, 2,453 slots in ten hours, nearly all on 20 m. A slot lasts 15 s, so i
 | 50 to 69 | 701 | 2.4 s | 3.2 s | 4.4 s |
 | 70 to 85 | 37 | 3.2 s | 4.3 s | 4.5 s |
 
-In version 1.7 the search for [expected messages](#expected-messages) comes on top, on a PC about 0.13 s. At depth 3 without `--extra-deep` a busy slot
+In version 1.7 the search for [expected messages](#expected-messages) comes on top, on a PC about 0.13 s. Version 1.8 has not been measured on a Raspberry Pi yet. On a PC it takes
+30 to 45% longer than 1.7, so the longest slots should stay below 8 s. At depth 3 without `--extra-deep` a busy slot
 takes about 0.3 s.
 
 The Raspberry Pi finds the same messages as a PC: in an emulator the ARM decoder prints exactly what the PC prints for all 54 test recordings.
@@ -307,8 +313,8 @@ It searches 200 to 4000 Hz for the lowest tone of a signal.
 | 1 | One stage, basic error correction | 353 | 18 ms | 12 ms |
 | 2 | Three stages, stronger error correction, a second try for signals that do not decode | 430 | 40 ms | 26 ms |
 | 3 | All of depth 2, then weaker candidates and harder error correction on what is left | 447 | 82 ms | 50 ms |
-| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 491 | 132 ms | 82 ms |
-| 3 `--extra-deep` | The same, and tries harder | 503 | 213 ms | 126 ms |
+| 2 `--extra-deep` | All of depth 2, then follows the phase of the signals that are left, see [below](#--extra-deep) | 535 | 198 ms | 120 ms |
+| 3 `--extra-deep` | The same, and tries harder | 541 | 285 ms | 167 ms |
 
 The times are averages per recording for the whole program, including its start, on a
 machine with 2 CPU cores. The program uses about 19 MB of memory, and up to 35 MB with `--extra-deep`.
@@ -321,7 +327,7 @@ Depth 3 keeps every message that depth 2 finds, and adds to them. Before version
 ### `--extra-deep`
 
 Decodes signals that are 0.8 to 1.4 dB weaker than depth 2 does, and many more next to strong ones, but takes
-about 3 times as long. It works in these steps:
+3 to 5 times as long. It works in these steps:
 
 1. It runs the normal decoder at depth 2 and keeps every message, so nothing it finds can get lost.
 2. It takes these signals out of the recording with refined timing, and looks at what is left in another way. The normal
@@ -331,11 +337,13 @@ about 3 times as long. It works in these steps:
    measured by itself, with both, and 5 or 10 ms beside the best time. At depth 3 it goes up to 15 ms and 0.5 Hz beside it.
 4. It takes the signals out once more, in a way that leaves stations only a few Hz away in place, and looks again.
 5. At depth 3 it looks at what is still left as depth 3 does without the option.
-6. It takes the signals out a last time, those that overlap together, and looks once more.
+6. It takes the signals out once more, those that overlap together, and looks again.
+7. It makes what is left equally strong in every small piece of time and frequency, and looks twice more, with pieces of different size. Here it may also assume
+   that a message is a `CQ`.
 
-In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4 and 6 found.
+In the output a `*` after the SNR, like `-24*`, marks the messages that only the steps 2 to 4, 6 and 7 found.
 
-Synthetic signals at depth 2, each decoded with and without the option:
+Synthetic signals at depth 2, each decoded with and without the option, in version 1.4:
 
 | | Without | `--extra-deep` | Gain |
 |---|---|---|---|
@@ -347,12 +355,12 @@ Synthetic signals at depth 2, each decoded with and without the option:
 | Next to a strong signal | 66.7% | 84.0% | – |
 | Busy band | 71.2% | 79.0% | – |
 
-- In the 54 test recordings it finds 61 more messages than depth 2 and loses none. With depth 3 it finds 73 more.
+- In the 54 test recordings it finds 105 more messages than depth 2 and loses none. At depth 3 it finds 94 more.
 - It works at depth 2 and 3. If you give no depth, it uses depth 2.
 - Of 33,974 synthetic signals it gained 3,695 at depth 2 and 4,159 at depth 3, and lost none that depth 2 finds.
-- In 1,788 slots from a KiwiSDR it adds 3,699 messages to the 38,233 of depth 3. It misses one, a false one.
+- In 2,693 slots from KiwiSDR receivers version 1.8 finds 113,953 messages at depth 3, and 18,504 [expected ones](#expected-messages) on top.
 - False decodes in these 2,450 synthetic recordings: 16 at depth 2 instead of 6, and 17 at depth 3 instead of 11. In
-  3,000 recordings of noise alone there were none.
+  3,000 recordings of noise alone there were none, and in 1,000 none with version 1.8.
 - `--refine-fix` of earlier versions still works at depth 2. Depth 3 and `--extra-deep` include it.
 
 [OPTIMIZATIONS.md](OPTIMIZATIONS.md#extra-deep-decoding-version-14) has the method and all measurements.
@@ -718,12 +726,12 @@ heard now, with the messages they may send:
 It looks near the frequency where the station itself was sending, and on that of its partner. These confirmed predictions have a `^` after the SNR. A
 station that was never heard before cannot be found in this way.
 
-| 2,453 slots, nearly all on 20 m, depth 3 with `--extra-deep` | Messages |
+| 2,693 slots, nearly all on 20 m, depth 3 with `--extra-deep`, version 1.8 | Messages |
 |---|---|
-| Found by the decoder | 92,134 |
-| Expected messages on top | 14,634 (15.9%) |
-| Of these the same text as in the last 2 minutes | 10,797 |
-| Of these another text | 3,837 |
+| Found by the decoder | 113,953 |
+| Expected messages on top | 18,504 (16.2%) |
+| Of these the same text as in the last 2 minutes | 14,149 |
+| Of these another text | 4,355 |
 
 About 1 to 2 in 1,000 of them are false, and at most 1 in 20 of the calls to a station that has just called `CQ` or ended a contact, which are 4% of them. [OPTIMIZATIONS.md](OPTIMIZATIONS.md#expected-messages-version-17) tells how that was measured. The memory starts anew
 with each receiver, only the locators stay.

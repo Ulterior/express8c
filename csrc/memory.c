@@ -288,6 +288,7 @@ static void describe(const job_t *J, const text_t *t, float f1, int at, float no
 
 static void station_task(void *arg, int t) {
     job_t *J = arg; station_t *K = &J->station[t]; const float rate = (float)FT8_FS/NDOWN;
+    if (K->ok) return;                                         /* found with the other look */
     place_t P = {J->S, K->f1, K->last->xdt, 0.0f, (int)floorf(K->last->xdt*rate + 1.5f)};
     enum { ALL = MEMORY_TEXTS + MEMORY_CHANCE };
     list_t L = {malloc(sizeof(text_t)*MEMORY_TEXTS), malloc(MEMORY_TEXTS), 0, J->ctx};
@@ -381,9 +382,13 @@ int memory_slot(ft8_memory *M, ft8_state *S, void *ctx, long slot, int nfa, int 
     int count = 0;
     if (wanted) {
         float cand[CAND_FIELDS*MAXCAND], sbase[NH_SPEC], parts[NH_SPEC];
-        sync8(S, &nfa, &nfb, SYNCMIN_NORMAL, nfqso, MAXCAND, STAGE_FULL, cand, sbase, parts);      /* for the spectrum and the noise */
         job_t J = {M, S, ctx, slot, sbase, station};
-        ft8_parallel(station_task, &J, wanted);
+        for (int k = 0; k < wanted; k++) station[k].ok = 0;
+        for (S->even = 1; S->even >= 0; S->even--) {           /* with the band made even, which finds more, then as it is */
+            sync8(S, &nfa, &nfb, SYNCMIN_NORMAL, nfqso, MAXCAND, STAGE_FULL, cand, sbase, parts);      /* for the spectrum and the noise */
+            ft8_parallel(station_task, &J, wanted);
+        }
+        S->even = 0;
         for (int k = 0; k < wanted && count < max && n < MEMORY_MESSAGES; k++) {
             if (!station[k].ok || (station[k].moved && found_at_home(station, k))) continue;
             from_tones(&now[n].text, station[k].found.itone); now[n].f1 = station[k].found.f1; now[n].xdt = station[k].found.xdt;

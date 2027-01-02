@@ -15,15 +15,19 @@
 #include "ft8_sync_capture.h"
 extern void baseline(float *savg, int *nfa, int *nfb, float *sbase, float *parts);
 extern void rank_floats(const float *v, int n, int *order);
+extern void limit_bursts(ft8_state *S, int way);
+extern void pctile(float *, int *, int *, float *);
 
 enum { N_SPEC = (NHSYM+SPEC_TASK-1)/SPEC_TASK, N_BASE = (NBASE+BASE_TASK-1)/BASE_TASK };   /* tasks */
 
 typedef struct { ft8_state *S; int ld, ia, ib; float savg[N_BASE][NH_SPEC], *red, *red2; int *jpeak, *jpeak2; } job_t;
 
+/* what the decoder listens to */
+static const float *audio(const ft8_state *S) { return S->even ? S->calm : S->dd; }
 /* spectrum of the whole recording and its change since the last pass */
 static void band_spectrum(ft8_state *S) {
     int c = S->npass ? 1 - S->cur : 0, p = 1 - c;
-    ft8_fft(FFT_RECORDING, S->dd, S->z);
+    ft8_fft(FFT_RECORDING, audio(S), S->z);
     ft8_kern->real_band(S->z, S->xr[c], S->xi[c], S->klo, S->khi);
     double *e = S->energy, *d = S->change[S->npass];
     memset(e, 0, sizeof(double)*(DS_NBLK+1)); memset(d, 0, sizeof(double)*(DS_NBLK+1));
@@ -40,7 +44,7 @@ static void spectra_task(void *arg, int t) {
     if (t < N_SPEC) {                                          /* half-overlapped symbols, zero-padded */
         memset(x + NSPS, 0, sizeof(float)*(NFFT_SPEC - NSPS));
         for (int j = t*SPEC_TASK; j < (t+1)*SPEC_TASK && j < NHSYM; j++) {
-            memcpy(x, S->dd + j*NSTEP, sizeof(float)*NSPS);
+            memcpy(x, audio(S) + j*NSTEP, sizeof(float)*NSPS);
             ft8_power_spectrum(x, z, S->s + (size_t)j*J->ld, J->ld, SPEC_SCALE);
         }
         return;
@@ -49,11 +53,36 @@ static void spectra_task(void *arg, int t) {
     float *sum = J->savg[t], pw[NH_SPEC];
     memset(sum, 0, sizeof(float)*NH_SPEC);
     for (int j = t*BASE_TASK; j < (t+1)*BASE_TASK && j < NBASE; j++) {
-        const float *d = S->dd + j*(NFFT_SPEC/2), *w = ft8_tab.window;
+        const float *d = audio(S) + j*(NFFT_SPEC/2), *w = ft8_tab.window;
         for (int i = 0; i < NFFT_SPEC; i++) x[i] = d[i]*w[i];
         ft8_power_spectrum(x, z, pw, NH_SPEC, 1.0f);
         for (int i = 0; i < NH_SPEC; i++) sum[i] += pw[i];
     }
+}
+/* The gain that makes the band spectrum equally strong everywhere: from the power of each block, a little smoothed, with straight
+ * lines between, in dB. Then the edges of a receiver's filter and what is left of strong signals disturb less. */
+static void find_gain(ft8_state *S) {
+    const int b0 = S->klo/DS_BLK, n = S->khi/DS_BLK - b0; const double *e = S->energy + b0;
+    float db[DS_NBLK], level[DS_NBLK], top;
+    for (int b = 0; b < n; b++) db[b] = DB_PER_BEL*log10f((float)(e[b+1] - e[b]) + EVEN_TINY);
+    for (int b = 0; b < n; b++) level[b] = 0.5f*db[b] + 0.25f*(db[b ? b-1 : 0] + db[b < n-1 ? b+1 : b]);
+    pctile(level, &(int){n}, &(int){EVEN_PERCENTILE}, &top);
+    for (int b = 0; b < n; b++) level[b] = fmaxf(level[b] - top, -EVEN_RANGE_DB);
+    for (int b = 0; b < n; b++) for (int q = 0; q < DS_BLK; q++) {
+        const float at = (q + 0.5f)/DS_BLK - 0.5f; const int other = at < 0.0f ? b - 1 : b + 1;      /* the nearest other middle of a block */
+        const float there = other < 0 || other == n ? level[b] : level[other];
+        S->gain[S->klo + b*DS_BLK + q] = powf(DB_PER_BEL, -(level[b] + fabsf(at)*(there - level[b]))/(2.0f*DB_PER_BEL));
+    }
+}
+/* the same for the other spectra */
+static void make_even(ft8_state *S, int ld, float *savg) {
+    float g[NH_SPEC];
+    find_gain(S);
+    for (int i = 0; i < NH_SPEC; i++) {
+        int k = (int)((i + 1)*(float)FT8_DF*DS_BLK); k = k < S->klo ? S->klo : k >= S->khi ? S->khi - 1 : k;
+        g[i] = S->gain[k]*S->gain[k]; savg[i] *= g[i];
+    }
+    for (int j = 0; j < NHSYM; j++) { float *s = S->s + (size_t)j*ld; for (int i = 0; i < ld; i++) s[i] *= g[i]; }
 }
 static void sync_task(void *arg, int t) {
     job_t *J = arg; int i0 = J->ia + t*SYNC_BLOCK, i1 = i0 + SYNC_BLOCK;
@@ -91,14 +120,16 @@ int sync8(ft8_state *S, int *nfap, int *nfbp, float syncmin, int nfqso, int maxc
 
     static const int icos_top = 2*(NCOSTAS-1);                 /* highest tone, in bins */
     float red[NH_SPEC+1], red2[NH_SPEC+1]; int jpeak[NH_SPEC+1], jpeak2[NH_SPEC+1], indx[NH_SPEC+1+MAXPRECAND], indx2[NH_SPEC+1];
+    if (S->even) limit_bursts(S, S->even);
     job_t *J = malloc(sizeof *J);
     if (!J) abort();
     J->S = S; J->ia = ia; J->ib = ib; J->ld = ib + icos_top <= NH_SPEC ? ib + icos_top : NH_SPEC;
     J->red = red; J->red2 = red2; J->jpeak = jpeak; J->jpeak2 = jpeak2;
     ft8_parallel(spectra_task, J, 1 + N_SPEC + N_BASE);
     S->npass++;
-    ft8_parallel(sync_task, J, (iz + SYNC_BLOCK - 1)/SYNC_BLOCK);
     for (int c = 1; c < N_BASE; c++) for (int i = 0; i < NH_SPEC; i++) J->savg[0][i] += J->savg[c][i];
+    if (S->even) make_even(S, J->ld, J->savg[0]);
+    ft8_parallel(sync_task, J, (iz + SYNC_BLOCK - 1)/SYNC_BLOCK);
     baseline(J->savg[0], &nfa, &nfb, sbase, parts);
     free(J);
 

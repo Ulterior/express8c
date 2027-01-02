@@ -13,9 +13,10 @@
 
 static const struct { int n, sign; } spec[FFT_COUNT] = {
     [FFT_SPECTRUM] = {NH_SPEC, FFTW_FORWARD}, [FFT_RECORDING] = {DS_NFFT1/2, FFTW_FORWARD},
-    [FFT_CANDIDATE_INV] = {NFFT_DS, FFTW_BACKWARD}, [FFT_TRIAL] = {TRIAL_NFFT, FFTW_FORWARD}, [FFT_ZOOM] = {ZOOM_NFFT, FFTW_FORWARD} };
+    [FFT_CANDIDATE_INV] = {NFFT_DS, FFTW_BACKWARD}, [FFT_TRIAL] = {TRIAL_NFFT, FFTW_FORWARD}, [FFT_ZOOM] = {ZOOM_NFFT, FFTW_FORWARD},
+    [FFT_LIMIT] = {LIMIT_NFFT, FFTW_FORWARD}, [FFT_LIMIT_INV] = {LIMIT_NFFT, FFTW_BACKWARD} };
 static fftwf_plan plan[FFT_COUNT];
-static pthread_once_t once[FFT_COUNT] = {PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT};
+static pthread_once_t once[FFT_COUNT] = {PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT, PTHREAD_ONCE_INIT};
 static pthread_mutex_t planner = PTHREAD_MUTEX_INITIALIZER;     /* FFTW's planner is not thread-safe */
 
 /* Give FFTW the stored plans. Their text has to begin with the line by which this FFTW knows its own. FFTW refuses them
@@ -54,7 +55,9 @@ static void m1(void) { make(1); }
 static void m2(void) { make(2); }
 static void m3(void) { make(3); }
 static void m4(void) { make(4); }
-static void (*const maker[FFT_COUNT])(void) = {m0, m1, m2, m3, m4};
+static void m5(void) { make(5); }
+static void m6(void) { make(6); }
+static void (*const maker[FFT_COUNT])(void) = {m0, m1, m2, m3, m4, m5, m6};
 
 void ft8_fft_init(void) { for (int w = 0; w < FFT_TRIAL; w++) pthread_once(&once[w], maker[w]); }
 void ft8_fft(int w, const float *in, float *out) {

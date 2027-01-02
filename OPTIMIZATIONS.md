@@ -135,6 +135,18 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
   the recording, and in a third of the cases the station was sending something else at that time.
 - **The phase of the signal from its three groups of sync symbols** (Decodium 4): in 30 slots nothing gained there.
 
+### Everything equally strong
+
+Variants of [the last stages of version 1.8](#everything-equally-strong-version-18), in 300 to 600 slots:
+
+- **Only each Hz of the band equally strong, and not each moment:** a third of the gain.
+- **Only each moment, and not each Hz:** about a tenth less.
+- **Larger pieces,** 100 to 200 Hz wide: 20 to 25% less. Frames of 43 or 171 ms instead of 85 ms: about 10% less.
+- **The second of the stages without the tracker:** a tenth less.
+- **Only candidates with a higher `sync`** in these stages, to save time: with 1.5 instead of 1.3 it loses 0.4% of all messages and saves 4% of the time, with 2.2 it loses 2.5%.
+- **More starting times for each frequency,** up to 4 instead of 2: some 50 more messages in 600 slots, and much slower.
+- **Each candidate also from 8 places around it,** 1.8 Hz and 50 ms away: 100 more messages in 123 slots, at least 5 of them false, for 3 s per slot.
+
 ### Known, and on purpose
 
 - The time refinement at depth 2 measures [the wrong part of the spectrum](#found-not-changed-refine-dt-power-measured-over-the-wrong-span).
@@ -147,21 +159,6 @@ Where the time goes, in busy slots at depth 3 with `--extra-deep` (version 1.4.7
 - Limits of the check for VHF contests, where the "rare" messages are normal.
 - Decoding with a known sender: a station that was heard before and is missing now, calling one that was not heard. Its callsign is 29 of the 77 bits. In 240 slots there
   are about 65 such messages (0.4%). False ones would need a strict limit.
-
-### Works, but not built in
-
-- **Making what is left equally strong everywhere.** A short, strong burst from another station covers only a few symbols of a signal, but is most of the sums that the decoder
-  makes, so even strong signals were missed. Strength in decibels does not have that problem. The same can be had by dividing each small piece of the recording, about 35 Hz
-  by 0.17 s, by its own amplitude, and then each Hz of the band by its mean. That also makes up for the sloping edges of a receiver's filter, where at 220 to 240 Hz more than half of
-  the messages were missed. Tested as two more stages at the end of `--extra-deep`, which may also assume a `CQ`, and for the expected messages:
-
-  | 2,693 slots, depth 3 with `--extra-deep` | Version 1.7.1 | With it |
-  |---|---|---|
-  | All messages | 118,155 | 132,440 |
-  | Expected messages among them | 15,874 | 18,486 |
-
-  116 messages are lost, 112 of them expected ones. Of the new messages of the decoder 96% are from stations that were also heard in slots nearby, of the others 98%. 600 slots played backwards
-  gave no false message in these stages. It takes about 45% more time: 1.5 instead of 1.0 s in busy slots.
 
 ### Small errors that were found
 
@@ -206,6 +203,33 @@ Of the 2,073 new ones 1,967 have a sender that is also in another slot. Other se
 | 10 dB | 89% | 96% | 95% | 97% | 97% |
 | 20 dB | 90% | 97% | 97% | 98% | 97% |
 | 30 dB | 79% | 89% | 93% | 94% | 95% |
+
+## Everything equally strong, version 1.8
+
+A short, strong burst from another station, such as a carrier or one that starts late, covers only a few symbols of a signal. But it is most of the sums that the decoder makes, so even
+strong signals were missed. Strength in decibels does not have that problem. Another loss was at the edges of a receiver's filter. There the noise
+is not the same for all 8 tones: at 220 to 240 Hz more than half of the messages were missed.
+
+So the last two stages of `--extra-deep` hear another recording. When everything found is subtracted:
+
+1. `limit.c` transforms frames of 85 ms, divides each bin by the amplitude of its surroundings, and puts the frames together again. The surroundings are 35 Hz by 0.17 s
+   in the first of the two stages, and 12 Hz by 0.34 s in the second. They find different messages. What is found is subtracted from the real recording, and not from this one.
+2. `sync8.c` divides each Hz of the band by its mean, as far as it is not more than 30 dB below the stronger parts.
+3. The decoder looks for candidates as always, with the tracker. It may assume that the message is a `CQ`, which saves it 32 bits.
+
+The search for [expected messages](#expected-messages-version-17) uses the same: first this recording, and then the plain one for the stations that are still missing.
+
+| 2,693 slots, depth 3 with `--extra-deep` | Version 1.7.1 | Version 1.8 |
+|---|---|---|
+| All messages | 118,155 | 132,457 |
+| Expected messages among them | 15,874 | 18,504 |
+
+**Lost:** 117 messages. 113 were expected ones, and the other four look false, such as `7L0JRL CQ_KILE GO33`. All earlier stages are the same, so they find the same.
+
+**False ones:** in 600 slots played backwards these stages found nothing, and in 1,000 recordings of noise neither. Of their new messages 96% are from
+stations that were also heard in slots nearby, of the others 98%. With the memory of other nights and bands the search for expected messages accepts 7 texts in 600 slots, and 5 before.
+
+**Time:** 31% more on average over 100 slots, 44% more in busy ones. Making the recording equally strong takes only 2 ms, the rest is for the many candidates that appear.
 
 ## Expected messages, version 1.7
 

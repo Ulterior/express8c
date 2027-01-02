@@ -44,7 +44,7 @@ void ft8_decode_run(
     char* hiscall,     /* CALLLEN wide, padded with spaces */
     int again,         /* number of the stage beyond depth 2, or 0, see csrc/ft8_decode.c */
     int track,         /* use the channel tracker, see csrc/track_impl.h */
-    int together);     /* subtract overlapping stations together, see csrc/subtractft8.c */
+    int together, int even);     /* subtract overlapping stations together, see csrc/subtractft8.c */
 
 /* csrc/genft8.c — pack a message and produce its 79 channel symbols */
 void genft8(

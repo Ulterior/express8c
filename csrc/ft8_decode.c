@@ -58,7 +58,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
                     int nQSOProgress, int nfqso, int nftx, int nutc,
                     int nfa, int nfb, int nzhsym, int ndepth, float emedelay,
                     int ncontest, int nagain, int lft8apon, int lapcqonly,
-                    int napwid, char *mycall12, char *hiscall12, int again, int track, int together) {
+                    int napwid, char *mycall12, char *hiscall12, int again, int track, int together, int even) {
     (void)nutc;
     ft8_state *S = ctx_state(ctx);
     S->refine_fix = again > 0;
@@ -69,7 +69,9 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
     char *messages = ctx_fd_allmessages(ctx);
     if (ndepth == DEPTH_FAST && nzhsym < STAGE_FULL) { *ndec_early = 0; return; }
 
-    if (together) for (int n = 0; n < S->nextra && S->nfound < MAXDECODES; n++) {           /* now they take part, too */
+    if (even) { state_forget_tries(S); S->nextra = 0; }
+    S->even = even;
+    if (together && !even) for (int n = 0; n < S->nextra && S->nfound < MAXDECODES; n++) {           /* now they take part, too */
         found_t *x = &S->extra[n]; int dupe = 0;
         for (int i = 0; i < S->nfound && !dupe; i++)
             dupe = memcmp(x->itone, itone_save + i*NSYMBOLS, sizeof x->itone) == 0 || memcmp(x->msg, messages + i*MSGLEN, MSGLEN) == 0;
@@ -80,7 +82,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
         if (emedelay != 0.0f) xdt += EME_DELAY;
         if (callback) callback(NULL, &x->sync, &x->snr, &xdt, &x->f1, x->msg, &x->nap, &x->qual, MSGLEN);
     }
-    if (again) {
+    if (again && !even) {
         load(dd, iwave, 0);
         if (again == 1) S->nstart = 0;
         for (int i = S->nstart; i < S->nfound; i++) S->start[i] = NO_START;
@@ -183,7 +185,7 @@ void ft8_decode_run(cbt callback, void *ctx, short *iwave,
             subtractft8(S, r->itone, r->f1, r->xdt, 0, NULL);
         }
     }
-    free(R);
+    free(R); S->even = 0;
     if (nzhsym == STAGE_FULL) S->nfound = ndecodes;
     *ndec_early = nzhsym < STAGE_FULL ? ndecodes : 0;
 }
